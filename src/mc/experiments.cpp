@@ -49,6 +49,9 @@ MatchExperiment::MatchExperiment(PlayoutState start,
                                  bool alternateSeats)
     : start_(std::move(start)), a_(std::move(a)), b_(std::move(b)), alternateSeats_(alternateSeats) {
     requirePolicies(a_, b_);
+    if (!a_->usesEdgeSets() && !b_->usesEdgeSets()) {
+        start_.trackEdgeSets(false); // makes the reset before every game cheaper
+    }
 }
 
 void MatchExperiment::trial(std::uint64_t index,
@@ -78,17 +81,41 @@ void MoveEvaluationStats::merge(const MoveEvaluationStats& other) {
     }
 }
 
+namespace {
+
+std::vector<int> openEdgesOf(const PlayoutState& state) {
+    std::vector<int> edges;
+    edges.reserve(static_cast<std::size_t>(state.openEdgeCount()));
+    for (int i = 0; i < state.openEdgeCount(); ++i) {
+        edges.push_back(state.openEdge(i));
+    }
+    return edges;
+}
+
+} // namespace
+
 MoveEvaluationExperiment::MoveEvaluationExperiment(PlayoutState start,
                                                    std::shared_ptr<const Policy> rollout)
-    : start_(std::move(start)), rollout_(std::move(rollout)) {
+    : MoveEvaluationExperiment(start, std::move(rollout), openEdgesOf(start)) {}
+
+MoveEvaluationExperiment::MoveEvaluationExperiment(PlayoutState start,
+                                                   std::shared_ptr<const Policy> rollout,
+                                                   std::vector<int> candidates)
+    : start_(std::move(start)), rollout_(std::move(rollout)), candidates_(std::move(candidates)) {
     if (!rollout_) {
         throw std::invalid_argument("experiment: a rollout policy is required");
     }
-    candidates_.reserve(static_cast<std::size_t>(start_.openEdgeCount()));
-    for (int i = 0; i < start_.openEdgeCount(); ++i) {
-        candidates_.push_back(start_.openEdge(i));
-    }
     std::sort(candidates_.begin(), candidates_.end());
+    candidates_.erase(std::unique(candidates_.begin(), candidates_.end()), candidates_.end());
+    for (int edgeId : candidates_) {
+        if (!start_.isOpen(edgeId)) {
+            throw std::invalid_argument("experiment: candidate edge " + std::to_string(edgeId) +
+                                        " is not open");
+        }
+    }
+    if (!rollout_->usesEdgeSets()) {
+        start_.trackEdgeSets(false);
+    }
 }
 
 MoveEvaluationStats MoveEvaluationExperiment::makeAccumulator() const {

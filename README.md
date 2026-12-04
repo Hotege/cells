@@ -3,8 +3,8 @@
 一个把几何生成与游戏规则彻底分离的 C++17 项目：
 
 - **核心库**（`cells_core`）：泊松盘采样、基于 [CDT](https://github.com/artem-ogre/CDT) 的 Delaunay 三角剖分、外心过滤、带矩形边界的 Voronoi 图、双人游戏状态机。
-- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互。
-- **蒙特卡洛模拟层**（`cells_mc`）：可复现的多线程模拟引擎、走子策略与实验，命令行工具 `cells_sim`。见 [docs/montecarlo.md](docs/montecarlo.md)。
+- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互（终端界面的电脑对手另外使用模拟层）。
+- **蒙特卡洛模拟层**（`cells_mc`）：可复现的多线程模拟引擎、走子策略、搜索与实验，提供终端人机对弈和命令行工具 `cells_sim`。见 [docs/montecarlo.md](docs/montecarlo.md)。
 
 ![对局后期](docs/board-late.png)
 
@@ -17,13 +17,14 @@ include/cells/core.hpp      核心库公开 API
 src/poisson.cpp             Bridson 泊松盘采样
 src/board.cpp               CDT Delaunay + 外心过滤 + 裁剪 Voronoi + 随机分数
 src/game.cpp                双人连边/闭合格子/额外回合规则
-include/cells/mc/           蒙特卡洛模拟层公开头文件（引擎、统计、策略、实验）
+include/cells/mc/           蒙特卡洛模拟层公开头文件（引擎、统计、策略、实验、搜索）
 src/mc/                     蒙特卡洛模拟层实现
 apps/cells_sim.cpp          蒙特卡洛模拟命令行工具
 apps/cells_win32.cpp        Win32 图形界面（菜单栏、参数编辑、无窗口自检/预览）
 apps/cells_cli.cpp          交互式终端界面
 apps/cells_snapshot.cpp     无窗口 SVG 快照工具
 apps/svg_export.hpp         共享的 SVG 渲染器（不属于核心库）
+apps/computer_player.hpp    电脑对手（供终端界面使用）
 tests/test_core.cpp         无窗口测试（含窄长棋盘回归用例）
 tests/test_mc.cpp           模拟层测试（含小棋盘精确解对照）
 docs/montecarlo.md          模拟层架构说明
@@ -89,6 +90,8 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 
 常用命令：`play <edge>`、`edges open`、`cells`、`auto [count]`、`svg out.svg`、`new [seed]`、`quit`。
 
+人机对弈：加 `--ai 2` 让电脑执玩家 2（`--think <秒>` 控制每步思考时间，`--level random|greedy|search` 选难度）；对局中可用 `hint` 要建议。
+
 无窗口检查界面逻辑（不会创建窗口）：
 
 ```powershell
@@ -110,7 +113,9 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
+./build/cells_cli --width 400 --height 300 --ai 2             # 终端人机对弈
 ./build/cells_sim match  --a greedy --b random --swap-seats   # 策略对局胜率
+./build/cells_sim best   --seed 12345 --moves 11,351 --think 2 # 为指定局面选一步
 ./build/cells_sim moves  --width 400 --height 300 --after 20  # 评估当前局面的每条边
 ./build/cells_sim boards --trials 2000                        # 随机棋盘集合统计
 ```

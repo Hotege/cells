@@ -83,7 +83,12 @@ public:
         PlayoutState state;
     };
 
+    // Evaluates every open edge of `start` ...
     MoveEvaluationExperiment(PlayoutState start, std::shared_ptr<const Policy> rollout);
+    // ... or only the given ones. They must be open; duplicates are ignored.
+    MoveEvaluationExperiment(PlayoutState start,
+                             std::shared_ptr<const Policy> rollout,
+                             std::vector<int> candidates);
 
     const std::vector<int>& candidates() const { return candidates_; }
 

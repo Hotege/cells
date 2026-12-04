@@ -66,13 +66,17 @@ if(CELLS_BUILD_MONTECARLO)
     add_library(cells_mc STATIC
         src/mc/playout.cpp
         src/mc/policy.cpp
-        src/mc/experiments.cpp)
+        src/mc/experiments.cpp
+        src/mc/search.cpp)
     add_library(cells::mc ALIAS cells_mc)
     target_link_libraries(cells_mc PUBLIC cells_core Threads::Threads)
 
     if(CELLS_BUILD_TOOLS)
         add_executable(cells_sim apps/cells_sim.cpp)
         target_link_libraries(cells_sim PRIVATE cells_mc)
+        # Computer opponent in the terminal UI.
+        target_link_libraries(cells_cli PRIVATE cells_mc)
+        target_compile_definitions(cells_cli PRIVATE CELLS_HAS_MONTECARLO)
     endif()
 
     if(CELLS_BUILD_TESTS)

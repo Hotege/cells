@@ -18,6 +18,9 @@ public:
     virtual std::string name() const = 0;
     // Precondition: !state.isOver().
     virtual int choose(const PlayoutState& state, Rng& rng) const = 0;
+    // Override to return false when choose() never reads the capture or safe
+    // edge sets of the state; playouts then run considerably faster.
+    virtual bool usesEdgeSets() const { return true; }
 };
 
 // Uniform over all open edges. The baseline, and the cheapest rollout.
@@ -25,6 +28,7 @@ class RandomPolicy final : public Policy {
 public:
     std::string name() const override { return "random"; }
     int choose(const PlayoutState& state, Rng& rng) const override;
+    bool usesEdgeSets() const override { return false; }
 };
 
 // One-ply heuristic known from dots-and-boxes:
@@ -48,14 +52,16 @@ public:
 
     std::string name() const override;
     int choose(const PlayoutState& state, Rng& rng) const override;
+    bool usesEdgeSets() const override { return rollout_->usesEdgeSets(); }
 
 private:
     int rollouts_;
     std::shared_ptr<const Policy> rollout_;
 };
 
-// Parses "random", "greedy", "mc:<rollouts>" (random rollouts) or
-// "mc-greedy:<rollouts>". Throws std::invalid_argument otherwise.
+// Parses "random", "greedy", "mc:<rollouts>" (random rollouts per edge),
+// "mc-greedy:<rollouts>" or "search:<rollouts>" (SearchPolicy, rollouts per
+// decision). Throws std::invalid_argument otherwise.
 std::shared_ptr<const Policy> makePolicy(const std::string& spec);
 
 // Plays `state` to the end. `player1` and `player2` move for the respective

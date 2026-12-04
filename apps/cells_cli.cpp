@@ -1,5 +1,8 @@
 #include "cells/core.hpp"
 #include "svg_export.hpp"
+#ifdef CELLS_HAS_MONTECARLO
+#include "computer_player.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -7,6 +10,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -23,6 +27,12 @@ struct Arguments {
     bool autoPlay = false;
     int autoMoves = 0;
     std::string svgPath;
+#ifdef CELLS_HAS_MONTECARLO
+    int computerSeat = 0; // 1 or 2, 0 = two human players
+    std::string level = "search";
+    double thinkSeconds = 1.0;
+    unsigned threads = 0;
+#endif
 };
 
 std::uint64_t parseUnsigned(const std::string& text, const std::string& option) {
@@ -62,8 +72,24 @@ void printUsage() {
         << "  --seed <integer>   board seed\n"
         << "  --auto [count]     auto-play count moves (default all)\n"
         << "  --svg <file>       write an SVG snapshot and continue\n"
+#ifdef CELLS_HAS_MONTECARLO
+        << "  --ai <1|2>         let the computer play this seat\n"
+        << "  --level <name>     random, greedy or search (default search)\n"
+        << "  --think <seconds>  time per searched move (default 1)\n"
+        << "  --threads <count>  search threads, 0 = all (default 0)\n"
+#endif
         << "  --help             show this message\n";
 }
+
+#ifdef CELLS_HAS_MONTECARLO
+double parseThinkSeconds(const std::string& text) {
+    const double seconds = parseDouble(text, "think time");
+    if (!(seconds >= 0.001 && seconds <= 3600.0)) {
+        throw std::runtime_error("think time must lie in [0.001, 3600] seconds");
+    }
+    return seconds;
+}
+#endif
 
 Arguments parseArguments(int argc, char** argv) {
     Arguments args;
@@ -95,6 +121,25 @@ Arguments parseArguments(int argc, char** argv) {
             }
         } else if (arg == "--svg") {
             args.svgPath = value(arg);
+#ifdef CELLS_HAS_MONTECARLO
+        } else if (arg == "--ai") {
+            const std::uint64_t seat = parseUnsigned(value(arg), arg);
+            if (seat != 1 && seat != 2) {
+                throw std::runtime_error("--ai expects 1 or 2");
+            }
+            args.computerSeat = static_cast<int>(seat);
+        } else if (arg == "--level") {
+            args.level = value(arg);
+            cells::app::ComputerPlayer::parseLevel(args.level);
+        } else if (arg == "--think") {
+            args.thinkSeconds = parseThinkSeconds(value(arg));
+        } else if (arg == "--threads") {
+            const std::uint64_t threads = parseUnsigned(value(arg), arg);
+            if (threads > cells::mc::kMaxThreads) {
+                throw std::runtime_error("--threads is too large");
+            }
+            args.threads = static_cast<unsigned>(threads);
+#endif
         } else if (arg == "--help" || arg == "-h") {
             printUsage();
             std::exit(0);
@@ -114,6 +159,13 @@ void printHelp() {
         << "  auto [count]      play random moves (default: one)\n"
         << "  svg [file]        write an SVG snapshot\n"
         << "  new [seed]        start a new board\n"
+#ifdef CELLS_HAS_MONTECARLO
+        << "  ai <off|1|2>      choose the seat the computer plays\n"
+        << "  level <name>      computer strength: random, greedy or search\n"
+        << "  think <seconds>   time per searched move\n"
+        << "  hint              search the current position and suggest edges\n"
+        << "  go [count]        let the computer make the next move(s)\n"
+#endif
         << "  help              show this help\n"
         << "  quit              exit\n";
 }
@@ -180,6 +232,73 @@ void printCells(const cells::Game& game, int onlyCell) {
     }
 }
 
+// Reports a move that was just applied to the game.
+void printMove(const cells::Game& game, int edgeId, const cells::MoveResult& result,
+               const char* who) {
+    std::cout << who << "P" << result.player << " connected edge " << edgeId;
+    if (!result.closedCells.empty()) {
+        std::cout << " and closed";
+        for (int cellId : result.closedCells) {
+            std::cout << " cell " << cellId << " (+"
+                      << game.board().cells[static_cast<std::size_t>(cellId)].score << ")";
+        }
+        std::cout << "; extra turn";
+    }
+    std::cout << "\n";
+    if (result.gameOver) {
+        std::cout << "game over\n";
+    }
+}
+
+#ifdef CELLS_HAS_MONTECARLO
+bool computerMove(cells::Game& game, cells::app::ComputerPlayer& computer) {
+    const int edgeId = computer.choose(game);
+    if (edgeId < 0) {
+        return false;
+    }
+    const cells::MoveResult result = game.play(edgeId);
+    printMove(game, edgeId, result, "computer: ");
+    std::cout << std::flush;
+    return result.status == cells::MoveStatus::Ok;
+}
+
+// Plays as long as it is the computer's turn. Returns true if it moved.
+bool computerTurns(cells::Game& game, cells::app::ComputerPlayer& computer, int seat) {
+    bool moved = false;
+    while (!game.isOver() && game.currentPlayer() == seat && computerMove(game, computer)) {
+        moved = true;
+    }
+    return moved;
+}
+
+void printHint(const cells::Game& game, cells::app::ComputerPlayer& computer) {
+    if (game.isOver()) {
+        std::cout << "the game is already over\n";
+        return;
+    }
+    const cells::mc::SearchResult result = computer.analyse(game);
+    const std::ios::fmtflags flags = std::cout.flags();
+    const std::streamsize precision = std::cout.precision();
+    std::cout << std::fixed << std::setprecision(2) << "suggestion for P" << game.currentPlayer()
+              << ": edge " << result.edgeId << "  (" << result.rollouts << " rollouts, "
+              << result.seconds << " s)\n";
+    const std::size_t shown = std::min<std::size_t>(5, result.moves.size());
+    for (std::size_t i = 0; i < shown; ++i) {
+        const cells::mc::MoveEstimate& move = result.moves[i];
+        std::cout << "  e" << move.edgeId;
+        if (move.stats.margin.count() > 0) {
+            std::cout << "  expected final margin " << move.stats.margin.mean() << " +-"
+                      << cells::mc::kZ95 * move.stats.margin.standardError();
+        } else {
+            std::cout << "  only open edge";
+        }
+        std::cout << "\n";
+    }
+    std::cout.flags(flags);
+    std::cout.precision(precision);
+}
+#endif
+
 std::uint64_t timeSeed() {
     return static_cast<std::uint64_t>(
         std::chrono::high_resolution_clock::now().time_since_epoch().count());
@@ -192,6 +311,22 @@ int main(int argc, char** argv) {
         Arguments args = parseArguments(argc, argv);
         std::unique_ptr<cells::Game> game;
         std::mt19937_64 random(timeSeed());
+
+#ifdef CELLS_HAS_MONTECARLO
+        cells::app::ComputerPlayer computer(timeSeed());
+        computer.level = cells::app::ComputerPlayer::parseLevel(args.level);
+        computer.thinkSeconds = args.thinkSeconds;
+        computer.threads = args.threads;
+        int computerSeat = args.computerSeat;
+#endif
+        // Hands over to the computer when it is its turn.
+        auto respond = [&]() {
+#ifdef CELLS_HAS_MONTECARLO
+            return computerTurns(*game, computer, computerSeat);
+#else
+            return false;
+#endif
+        };
 
         auto rebuild = [&](std::uint64_t seed) {
             cells::BoardOptions options = args.options;
@@ -232,6 +367,16 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+#ifdef CELLS_HAS_MONTECARLO
+        if (computerSeat != 0) {
+            std::cout << "\nthe computer plays P" << computerSeat << " (" << computer.levelName()
+                      << ")\n";
+        }
+#endif
+        if (respond()) {
+            printState(*game);
+        }
+
         std::string line;
         while (true) {
             std::cout << "\n> " << std::flush;
@@ -260,19 +405,8 @@ int main(int argc, char** argv) {
                 const cells::MoveResult result = game->play(edgeId);
                 switch (result.status) {
                 case cells::MoveStatus::Ok:
-                    std::cout << "P" << result.player << " connected edge " << edgeId;
-                    if (!result.closedCells.empty()) {
-                        std::cout << " and closed";
-                        for (int cellId : result.closedCells) {
-                            std::cout << " cell " << cellId << " (+"
-                                      << game->board().cells[static_cast<std::size_t>(cellId)].score << ")";
-                        }
-                        std::cout << "; extra turn";
-                    }
-                    std::cout << "\n";
-                    if (result.gameOver) {
-                        std::cout << "game over\n";
-                    }
+                    printMove(*game, edgeId, result, "");
+                    respond();
                     printState(*game);
                     break;
                 case cells::MoveStatus::AlreadyConnected:
@@ -314,6 +448,7 @@ int main(int argc, char** argv) {
                     ++moves;
                 }
                 std::cout << "played " << moves << " random moves\n";
+                respond();
                 printState(*game);
                 continue;
             }
@@ -336,9 +471,62 @@ int main(int argc, char** argv) {
                     seed = timeSeed();
                 }
                 rebuild(seed);
+                respond();
                 printState(*game);
                 continue;
             }
+#ifdef CELLS_HAS_MONTECARLO
+            if (command == "hint") {
+                printHint(*game, computer);
+                continue;
+            }
+            if (command == "go" || command == "g") {
+                int count = 1;
+                if (!(input >> count)) {
+                    count = 1;
+                }
+                for (int moves = 0; moves < count && computerMove(*game, computer); ++moves) {
+                }
+                respond();
+                printState(*game);
+                continue;
+            }
+            if (command == "ai") {
+                std::string seat;
+                input >> seat;
+                if (seat != "off" && seat != "1" && seat != "2") {
+                    std::cout << "usage: ai <off|1|2>\n";
+                    continue;
+                }
+                computerSeat = seat == "off" ? 0 : seat == "1" ? 1 : 2;
+                if (computerSeat == 0) {
+                    std::cout << "the computer is off\n";
+                } else {
+                    std::cout << "the computer plays P" << computerSeat << " ("
+                              << computer.levelName() << ")\n";
+                }
+                if (respond()) {
+                    printState(*game);
+                }
+                continue;
+            }
+            if (command == "level" || command == "think") {
+                std::string text;
+                input >> text;
+                try {
+                    if (command == "level") {
+                        computer.level = cells::app::ComputerPlayer::parseLevel(text);
+                    } else {
+                        computer.thinkSeconds = parseThinkSeconds(text);
+                    }
+                    std::cout << "level " << computer.levelName() << ", " << computer.thinkSeconds
+                              << " s per searched move\n";
+                } catch (const std::exception& error) {
+                    std::cout << error.what() << "\n";
+                }
+                continue;
+            }
+#endif
             std::cout << "unknown command; type help\n";
         }
         return 0;

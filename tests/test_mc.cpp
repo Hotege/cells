@@ -9,15 +9,18 @@
 #include "cells/mc/playout.hpp"
 #include "cells/mc/policy.hpp"
 #include "cells/mc/random.hpp"
+#include "cells/mc/search.hpp"
 #include "cells/mc/statistics.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -259,6 +262,34 @@ void testEngine() {
 // ---------------------------------------------------------------------------
 // Playout state against the reference rules in cells::Game
 
+// The incrementally maintained edge sets against a classification from scratch.
+bool edgeSetsConsistent(const mc::PlayoutState& state) {
+    std::set<int> capture;
+    std::set<int> safe;
+    for (int i = 0; i < state.openEdgeCount(); ++i) {
+        const int edgeId = state.openEdge(i);
+        const auto& edge = state.topology().incidence(edgeId);
+        const int a = state.openEdgesAround(edge.cellA);
+        const int b = state.openEdgesAround(edge.cellB);
+        if (a == 1 || b == 1) {
+            capture.insert(edgeId);
+        } else if (a > 2 && b > 2) {
+            safe.insert(edgeId);
+        }
+    }
+    std::set<int> trackedCapture;
+    std::set<int> trackedSafe;
+    for (int i = 0; i < state.captureEdgeCount(); ++i) {
+        trackedCapture.insert(state.captureEdge(i));
+    }
+    for (int i = 0; i < state.safeEdgeCount(); ++i) {
+        trackedSafe.insert(state.safeEdge(i));
+    }
+    return trackedCapture == capture && trackedSafe == safe &&
+           static_cast<int>(capture.size()) == state.captureEdgeCount() &&
+           static_cast<int>(safe.size()) == state.safeEdgeCount();
+}
+
 bool sameState(const cells::Game& game, const mc::PlayoutState& state) {
     if (game.isOver() != state.isOver() || game.score(1) != state.score(1) ||
         game.score(2) != state.score(2) || game.remainingEdges() != state.openEdgeCount()) {
@@ -278,7 +309,7 @@ bool sameState(const cells::Game& game, const mc::PlayoutState& state) {
             return false;
         }
     }
-    return true;
+    return !state.tracksEdgeSets() || edgeSetsConsistent(state);
 }
 
 void testPlayoutMatchesGame() {
@@ -346,6 +377,84 @@ void testPlayoutMatchesGame() {
     broken.edges[0].cellB = broken.edges[0].cellA;
     checkThrows<std::invalid_argument>([&] { const mc::Topology bad(broken); },
                                        "An inconsistent board is rejected");
+}
+
+// Every edge the greedy heuristic may pick, worked out from first principles.
+std::set<int> greedyChoices(const mc::PlayoutState& state) {
+    std::set<int> best;
+    long long bestRank = 0;
+    for (int i = 0; i < state.openEdgeCount(); ++i) {
+        const int edgeId = state.openEdge(i);
+        const auto& edge = state.topology().incidence(edgeId);
+        long long gain = 0;
+        long long exposed = 0;
+        for (int cell : {edge.cellA, edge.cellB}) {
+            const int left = state.openEdgesAround(cell);
+            gain += left == 1 ? state.topology().cellScore(cell) : 0;
+            exposed += left == 2 ? state.topology().cellScore(cell) : 0;
+        }
+        // Captures beat safe moves, safe moves beat sacrifices.
+        const long long rank = gain > 0 ? 2000000 + gain : exposed == 0 ? 1000000 : -exposed;
+        if (best.empty() || rank > bestRank) {
+            best.clear();
+            bestRank = rank;
+        }
+        if (rank == bestRank) {
+            best.insert(edgeId);
+        }
+    }
+    return best;
+}
+
+void testEdgeSets() {
+    cells::BoardOptions options;
+    options.width = 420.0;
+    options.height = 300.0;
+    options.seed = 99;
+    const cells::Board board = cells::buildBoard(options);
+    const mc::Topology topology(board);
+    const mc::GreedyPolicy greedy;
+    const mc::RandomPolicy random;
+
+    bool onlyBest = true;
+    bool uniform = true;
+    bool toggles = true;
+    mc::PlayoutState state(topology);
+    mc::Rng rng(8);
+    int step = 0;
+    while (!state.isOver()) {
+        if (step % 4 == 0) {
+            const std::set<int> expected = greedyChoices(state);
+            const int draws = 200 * static_cast<int>(expected.size());
+            std::map<int, int> seen;
+            for (int i = 0; i < draws; ++i) {
+                ++seen[greedy.choose(state, rng)];
+            }
+            for (const auto& [edge, count] : seen) {
+                onlyBest = onlyBest && expected.count(edge) == 1;
+                // 200 expected per edge, standard deviation about 14.
+                uniform = uniform && count > 120 && count < 290;
+            }
+            uniform = uniform && seen.size() == expected.size();
+
+            mc::PlayoutState copy = state;
+            copy.trackEdgeSets(false);
+            toggles = toggles && copy.captureEdgeCount() == 0 && copy.safeEdgeCount() == 0;
+            copy.play(copy.openEdge(0));
+            copy.trackEdgeSets(true);
+            toggles = toggles && edgeSetsConsistent(copy);
+
+            mc::PlayoutState finished = state;
+            mc::playToEnd(finished, random, random, rng);
+            toggles = toggles && finished.tracksEdgeSets() && edgeSetsConsistent(finished) &&
+                      finished.isOver();
+        }
+        state.play(random.choose(state, rng));
+        ++step;
+    }
+    check(onlyBest, "Greedy only picks edges of the best class");
+    check(uniform, "Greedy breaks ties uniformly");
+    check(toggles, "Edge tracking can be switched off and on again");
 }
 
 // ---------------------------------------------------------------------------
@@ -540,7 +649,9 @@ void testPolicies() {
     check(mc::makePolicy("greedy")->name() == "greedy", "Parse greedy");
     check(mc::makePolicy("mc:8")->name() == "mc:8", "Parse flat Monte Carlo");
     check(mc::makePolicy("mc-greedy:3")->name() == "mc-greedy:3", "Parse greedy rollouts");
-    for (const char* bad : {"", "mc", "mc:", "mc:0", "mc:-1", "mc:x", "mc:99999999999", "best"}) {
+    check(mc::makePolicy("search:500")->name() == "search:500", "Parse the search policy");
+    for (const char* bad : {"", "mc", "mc:", "mc:0", "mc:-1", "mc:x", "mc:99999999999", "best",
+                            "search", "search:0", "search:99999999"}) {
         checkThrows<std::invalid_argument>([&] { mc::makePolicy(bad); },
                                            std::string("Bad policy is rejected: ") + bad);
     }
@@ -611,6 +722,129 @@ void testExperiments() {
         "Invalid board options are rejected up front");
 }
 
+// ---------------------------------------------------------------------------
+// Search
+
+void testSearch() {
+    const auto random = std::make_shared<mc::RandomPolicy>();
+    {
+        // Against the exact solution of a small board.
+        const cells::Board board = smallBoard();
+        const mc::Topology topology(board);
+        ExactRandomPlay exact(topology);
+        double best = -1e300;
+        for (int edge = 0; edge < topology.edgeCount(); ++edge) {
+            best = std::max(best, meanOf(exact.after(0, edge)));
+        }
+        mc::SearchOptions options;
+        options.maxRollouts = 200000;
+        options.rollout = random;
+        const mc::SearchResult result = mc::searchMove(mc::PlayoutState(topology), options);
+        check(meanOf(exact.after(0, result.edgeId)) >= best - 0.5,
+              "The search finds a near-optimal edge against random play");
+        check(result.moves.size() == board.edges.size() &&
+                  result.moves.front().edgeId == result.edgeId,
+              "Every edge is reported, the chosen one first");
+        std::uint64_t counted = 0;
+        for (const mc::MoveEstimate& move : result.moves) {
+            counted += move.stats.margin.count();
+        }
+        check(counted == result.rollouts, "The rollout count matches the statistics");
+        check(result.moves.front().stats.margin.count() > result.moves.back().stats.margin.count(),
+              "Promising edges receive more rollouts");
+    }
+
+    cells::BoardOptions boardOptions;
+    boardOptions.width = 420.0;
+    boardOptions.height = 300.0;
+    boardOptions.seed = 12345;
+    const cells::Board board = cells::buildBoard(boardOptions);
+    const mc::Topology topology(board);
+
+    mc::SearchOptions options;
+    options.maxRollouts = 3000;
+    options.seed = 17;
+    options.threads = 1;
+    const mc::SearchResult serial = mc::searchMove(mc::PlayoutState(topology), options);
+    bool identical = true;
+    for (unsigned threads : {2U, 4U}) {
+        options.threads = threads;
+        const mc::SearchResult parallel = mc::searchMove(mc::PlayoutState(topology), options);
+        identical = identical && parallel.edgeId == serial.edgeId &&
+                    parallel.rollouts == serial.rollouts && parallel.rounds == serial.rounds;
+        for (std::size_t i = 0; identical && i < serial.moves.size(); ++i) {
+            identical = parallel.moves[i].edgeId == serial.moves[i].edgeId &&
+                        parallel.moves[i].stats.margin.mean() == serial.moves[i].stats.margin.mean();
+        }
+    }
+    check(identical, "A rollout-limited search does not depend on the thread count");
+    check(serial.rollouts <= options.maxRollouts + board.edges.size() &&
+              serial.rollouts > options.maxRollouts / 2,
+          "The rollout budget is respected");
+
+    options.maxRollouts = 1;
+    const mc::SearchResult tiny = mc::searchMove(mc::PlayoutState(topology), options);
+    check(tiny.edgeId >= 0 && tiny.rollouts == board.edges.size() && tiny.rounds == 1,
+          "A tiny budget still looks at every edge once");
+
+    // Time limit and cancellation. The bounds are generous so that slow,
+    // instrumented builds pass.
+    options = {};
+    options.timeLimit = std::chrono::milliseconds(200);
+    const mc::SearchResult timed = mc::searchMove(mc::PlayoutState(topology), options);
+    check(timed.edgeId >= 0 && !timed.cancelled && timed.seconds < 5.0, "The time limit holds");
+
+    std::atomic<bool> cancel{true};
+    options.cancel = &cancel;
+    options.timeLimit = std::chrono::minutes(10);
+    const mc::SearchResult before = mc::searchMove(mc::PlayoutState(topology), options);
+    check(before.cancelled && before.edgeId == -1 && before.rollouts == 0,
+          "A search cancelled up front does nothing");
+    cancel = false;
+    std::thread canceller([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        cancel = true;
+    });
+    const mc::SearchResult during = mc::searchMove(mc::PlayoutState(topology), options);
+    canceller.join();
+    check(during.cancelled && during.edgeId >= 0 && during.seconds < 10.0,
+          "Cancelling from another thread ends the search with a move");
+
+    checkThrows<std::invalid_argument>(
+        [&] { mc::searchMove(mc::PlayoutState(topology), mc::SearchOptions{}); },
+        "A search without any budget is rejected");
+    checkThrows<std::invalid_argument>(
+        [&] {
+            const mc::MoveEvaluationExperiment bad(mc::PlayoutState(topology), random, {-1});
+        },
+        "A candidate that is not an open edge is rejected");
+
+    // Positions imported from a running game, down to its end.
+    cells::Game game(board);
+    options = {};
+    options.maxRollouts = 200;
+    bool legal = true;
+    while (!game.isOver()) {
+        const mc::SearchResult result = mc::searchMove(game, options);
+        const bool forced = game.remainingEdges() == 1;
+        legal = legal && result.edgeId >= 0 && !game.edgeConnected(result.edgeId) &&
+                (!forced || result.rollouts == 0);
+        if (!legal) {
+            break;
+        }
+        game.play(result.edgeId);
+    }
+    check(legal, "The search plays a whole cells::Game with legal moves");
+    check(mc::searchMove(game, options).edgeId == -1, "Nothing to search after the game");
+
+    const mc::MatchExperiment match(mc::PlayoutState(topology), mc::makePolicy("search:500"),
+                                    mc::makePolicy("greedy"), true);
+    mc::RunOptions run;
+    run.trials = 40;
+    run.chunkSize = 4;
+    check(mc::run(match, run).total.aWins.estimate() > 0.85, "The search clearly beats greedy");
+}
+
 } // namespace
 
 int main() {
@@ -619,9 +853,11 @@ int main() {
         testStatistics();
         testEngine();
         testPlayoutMatchesGame();
+        testEdgeSets();
         testAgainstExactSolution();
         testPolicies();
         testExperiments();
+        testSearch();
     } catch (const std::exception& error) {
         ++gFailures;
         std::cerr << "UNCAUGHT EXCEPTION: " << error.what() << '\n';

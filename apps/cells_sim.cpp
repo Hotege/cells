@@ -2,8 +2,10 @@
 
 #include "cells/core.hpp"
 #include "cells/mc/experiments.hpp"
+#include "cells/mc/search.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -30,8 +32,11 @@ struct Arguments {
     std::string b = "random";
     std::string rollout = "random";
     bool swapSeats = false;
+    std::vector<int> replay; // edges connected, in order, before --after
     std::uint64_t after = 0;
     std::uint64_t top = 10;
+    double think = 0.0;       // seconds, best only
+    std::uint64_t budget = 0; // rollouts, best only
     double targetCi = 0.0; // 0 = run all trials
 };
 
@@ -73,6 +78,7 @@ void printUsage() {
         << "\nCommands:\n"
         << "  match    play many games between two policies on one board\n"
         << "  moves    estimate the value of every open edge in a position\n"
+        << "  best     search for the move to play under a time or rollout budget\n"
         << "  boards   sample random boards, aggregate geometry and outcomes\n"
         << "\nBoard options (all commands):\n"
         << "  --width <w> --height <h> --radius <r> --attempts <k> --max-score <n>\n"
@@ -89,12 +95,32 @@ void printUsage() {
         << "  --swap-seats         swap seats every other game (default: A is player 1)\n"
         << "\nmatch only:\n"
         << "  --target-ci <x>      stop once A's win rate is known to +-x (95%)\n"
-        << "\nmoves only:\n"
-        << "  --rollout <policy>   default random\n"
+        << "\nmoves and best:\n"
+        << "  --rollout <policy>   default random (moves), greedy (best)\n"
         << "  --top <count>        edges to print (default 10)\n"
-        << "\nmatch and moves:\n"
-        << "  --after <count>      play this many random moves before simulating\n"
-        << "\nPolicies: random, greedy, mc:<rollouts>, mc-greedy:<rollouts>\n";
+        << "\nbest only:\n"
+        << "  --think <seconds>    time limit (default 1 if no --budget is given)\n"
+        << "  --budget <count>     rollout limit; alone it gives reproducible results\n"
+        << "\nmatch, moves and best (the position to start from):\n"
+        << "  --moves <e,e,...>    connect these edges in order, from the opening\n"
+        << "  --after <count>      then play this many random moves\n"
+        << "\nPolicies: random, greedy, mc:<rollouts>, mc-greedy:<rollouts>,\n"
+        << "          search:<rollouts per decision>\n";
+}
+
+std::vector<int> parseEdgeList(const std::string& text, const std::string& option) {
+    std::vector<int> edges;
+    std::string::size_type begin = 0;
+    while (true) {
+        const std::string::size_type comma = text.find(',', begin);
+        const std::string item = text.substr(begin, comma - begin);
+        edges.push_back(static_cast<int>(
+            parseUnsigned(item, option, 0, std::numeric_limits<int>::max())));
+        if (comma == std::string::npos) {
+            return edges;
+        }
+        begin = comma + 1;
+    }
 }
 
 Arguments parseArguments(int argc, char** argv) {
@@ -110,11 +136,16 @@ Arguments parseArguments(int argc, char** argv) {
     const bool match = args.command == "match";
     const bool moves = args.command == "moves";
     const bool boards = args.command == "boards";
-    if (!match && !moves && !boards) {
+    const bool best = args.command == "best";
+    if (!match && !moves && !boards && !best) {
         throw std::runtime_error("unknown command: " + args.command);
     }
     args.run.trials = match ? 10000 : 1000;
     args.run.chunkSize = moves ? 16 : 64;
+    if (best) {
+        args.rollout = "greedy";
+    }
+    const bool compares = match || boards;
 
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -144,31 +175,40 @@ Arguments parseArguments(int argc, char** argv) {
             args.board.maxScore = static_cast<int>(integer(1, 1000000));
         } else if ((arg == "--seed" || arg == "--s") && !boards) {
             args.board.seed = integer(0, anyValue);
-        } else if (arg == "--trials") {
+        } else if (arg == "--trials" && !best) {
             args.run.trials = integer(1, 1000000000000ULL);
         } else if (arg == "--mc-seed") {
             args.run.seed = integer(0, anyValue);
         } else if (arg == "--threads") {
             args.run.threads = static_cast<unsigned>(integer(0, mc::kMaxThreads));
-        } else if (arg == "--chunk") {
+        } else if (arg == "--chunk" && !best) {
             args.run.chunkSize = integer(1, 1000000000ULL);
-        } else if (arg == "--a" && !moves) {
+        } else if (arg == "--a" && compares) {
             args.a = value();
-        } else if (arg == "--b" && !moves) {
+        } else if (arg == "--b" && compares) {
             args.b = value();
-        } else if (arg == "--swap-seats" && !moves) {
+        } else if (arg == "--swap-seats" && compares) {
             args.swapSeats = true;
         } else if (arg == "--target-ci" && match) {
             args.targetCi = parseDouble(value(), arg);
             if (!(args.targetCi > 0.0 && args.targetCi < 0.5)) {
                 throw std::runtime_error("--target-ci must lie in (0, 0.5)");
             }
-        } else if (arg == "--rollout" && moves) {
+        } else if (arg == "--rollout" && (moves || best)) {
             args.rollout = value();
-        } else if (arg == "--top" && moves) {
+        } else if (arg == "--top" && (moves || best)) {
             args.top = integer(1, anyValue);
         } else if (arg == "--after" && !boards) {
             args.after = integer(0, anyValue);
+        } else if (arg == "--moves" && !boards) {
+            args.replay = parseEdgeList(value(), arg);
+        } else if (arg == "--think" && best) {
+            args.think = parseDouble(value(), arg);
+            if (!(args.think >= 0.001 && args.think <= 86400.0)) {
+                throw std::runtime_error("--think must lie in [0.001, 86400] seconds");
+            }
+        } else if (arg == "--budget" && best) {
+            args.budget = integer(1, 1000000000000ULL);
         } else {
             throw std::runtime_error("unknown option for '" + args.command + "': " + arg);
         }
@@ -176,9 +216,18 @@ Arguments parseArguments(int argc, char** argv) {
     return args;
 }
 
-// Plays `count` random moves from the opening; reproducible from the seed.
+// Replays --moves from the opening, then plays --after random moves
+// (reproducible from the simulation seed).
 mc::PlayoutState startingPosition(const mc::Topology& topology, const Arguments& args) {
     mc::PlayoutState state(topology);
+    for (int edgeId : args.replay) {
+        if (!state.isOpen(edgeId)) {
+            throw std::runtime_error("--moves: edge " + std::to_string(edgeId) +
+                                     (edgeId < topology.edgeCount() ? " is already connected"
+                                                                    : " does not exist"));
+        }
+        state.play(edgeId);
+    }
     const mc::RandomPolicy random;
     mc::Rng rng(mc::streamSeed(args.run.seed, kPositionStream));
     for (std::uint64_t i = 0; i < args.after && !state.isOver(); ++i) {
@@ -194,10 +243,10 @@ void printBoard(const cells::Board& board) {
               << "  cells=" << board.stats.cells << " edges=" << board.stats.edges << "\n";
 }
 
-void printPosition(const mc::PlayoutState& state, std::uint64_t requested) {
+void printPosition(const mc::PlayoutState& state, const Arguments& args) {
     const int played = state.topology().edgeCount() - state.openEdgeCount();
     std::cout << "position  after " << played << " moves";
-    if (requested > static_cast<std::uint64_t>(played)) {
+    if (args.after > static_cast<std::uint64_t>(played) - args.replay.size()) {
         std::cout << " (game ended)";
     }
     if (!state.isOver()) {
@@ -265,10 +314,27 @@ void runMatch(const Arguments& args) {
     const auto result = mc::run(experiment, args.run, stop);
 
     printBoard(board);
-    printPosition(start, args.after);
+    printPosition(start, args);
     printPolicies(*a, *b, args.swapSeats);
     printReport(result.report, args.run, "games");
     printOutcomes(result.total);
+}
+
+void printMoveTable(const std::vector<mc::MoveEstimate>& moves, int player, std::uint64_t top) {
+    std::cout << "\nvalue for player " << player << " (edge ids match cells_cli on the same board)\n"
+              << "  rank   edge   mean margin   95% +-   win rate   rollouts\n";
+    const std::size_t shown =
+        static_cast<std::size_t>(std::min<std::uint64_t>(top, moves.size()));
+    for (std::size_t i = 0; i < shown; ++i) {
+        const mc::MoveEstimate& move = moves[i];
+        std::cout << "  " << std::setw(4) << i + 1 << std::setw(7) << move.edgeId << std::fixed
+                  << std::setprecision(3) << std::setw(14) << std::showpos
+                  << move.stats.margin.mean() << std::noshowpos << std::setw(9)
+                  << mc::kZ95 * move.stats.margin.standardError() << std::setw(11)
+                  << std::setprecision(4) << move.stats.wins.estimate() << std::setw(11)
+                  << move.stats.margin.count() << "\n"
+                  << std::defaultfloat << std::setprecision(6);
+    }
 }
 
 void runMoves(const Arguments& args) {
@@ -278,7 +344,7 @@ void runMoves(const Arguments& args) {
     const mc::PlayoutState start = startingPosition(topology, args);
 
     printBoard(board);
-    printPosition(start, args.after);
+    printPosition(start, args);
     if (start.isOver()) {
         std::cout << "the game is over: nothing to evaluate\n";
         return;
@@ -287,20 +353,37 @@ void runMoves(const Arguments& args) {
     std::cout << "rollouts  " << rollout->name() << "\n";
     printReport(ranking.report, args.run, "rollouts per edge");
 
-    std::cout << "\nvalue for player " << start.currentPlayer()
-              << " (edge ids match cells_cli on the same board)\n"
-              << "  rank   edge   mean margin   95% +-   win rate\n";
-    const std::size_t shown = static_cast<std::size_t>(
-        std::min<std::uint64_t>(args.top, ranking.moves.size()));
-    for (std::size_t i = 0; i < shown; ++i) {
-        const mc::MoveEstimate& move = ranking.moves[i];
-        std::cout << "  " << std::setw(4) << i + 1 << std::setw(7) << move.edgeId << std::fixed
-                  << std::setprecision(3) << std::setw(14) << std::showpos
-                  << move.stats.margin.mean() << std::noshowpos << std::setw(9)
-                  << mc::kZ95 * move.stats.margin.standardError() << std::setw(11)
-                  << std::setprecision(4) << move.stats.wins.estimate() << "\n"
-                  << std::defaultfloat << std::setprecision(6);
+    printMoveTable(ranking.moves, start.currentPlayer(), args.top);
+}
+
+void runBest(const Arguments& args) {
+    const auto rollout = mc::makePolicy(args.rollout);
+    const cells::Board board = cells::buildBoard(args.board);
+    const mc::Topology topology(board);
+    const mc::PlayoutState start = startingPosition(topology, args);
+
+    printBoard(board);
+    printPosition(start, args);
+    if (start.isOver()) {
+        std::cout << "the game is over: nothing to search\n";
+        return;
     }
+
+    mc::SearchOptions options;
+    const double think = args.think > 0.0 ? args.think : (args.budget == 0 ? 1.0 : 0.0);
+    options.timeLimit = std::chrono::milliseconds(std::llround(think * 1000.0));
+    options.maxRollouts = args.budget;
+    options.threads = args.run.threads;
+    options.seed = args.run.seed;
+    options.rollout = rollout;
+    const mc::SearchResult result = mc::searchMove(start, options);
+
+    std::cout << "search    rollouts " << rollout->name() << ", " << result.rollouts << " played in "
+              << result.rounds << " rounds, " << std::fixed << std::setprecision(3)
+              << result.seconds << " s\n"
+              << std::defaultfloat << std::setprecision(6);
+    std::cout << "best      edge " << result.edgeId << "\n";
+    printMoveTable(result.moves, start.currentPlayer(), args.top);
 }
 
 void printQuantity(const char* label, const mc::RunningStat& stat, int precision) {
@@ -342,6 +425,8 @@ int main(int argc, char** argv) {
             runMatch(args);
         } else if (args.command == "moves") {
             runMoves(args);
+        } else if (args.command == "best") {
+            runBest(args);
         } else {
             runBoards(args);
         }
