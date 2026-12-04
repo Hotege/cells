@@ -1,0 +1,3 @@
+[submodule "third_party/CDT"]
+	path = third_party/CDT
+	url = https://github.com/artem-ogre/CDT.git
