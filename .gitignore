@@ -1,0 +1,71 @@
+# ---- 构建输出目录 ----
+build*/
+cmake-build-*/
+out/
+bin/
+dist/
+
+# ---- CMake 生成物（含在源码根目录原地构建的情况） ----
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+install_manifest.txt
+compile_commands.json
+build.ninja
+rules.ninja
+*.ninja
+.ninja_deps
+.ninja_log
+Makefile
+_deps/
+
+# ---- 编译产物 ----
+*.exe
+*.dll
+*.lib
+*.a
+*.so
+*.dylib
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.dSYM/
+*.dmp
+*.stackdump
+*.obj.d
+*.o.d
+
+# ---- IDE / 编辑器 ----
+.vs/
+.vscode/
+.idea/
+*.user
+*.user.*
+*.suo
+*.VC.db
+*.VC.opendb
+*.tlog
+*.lastbuildstate
+ipch/
+
+# ---- 仓库根目录的截图 / 导出物（docs/ 下的素材需要入库，不在此列） ----
+/*.svg
+/*.bmp
+
+# ---- 日志与临时文件 ----
+*.log
+*.tmp
+*.swp
+*~
+
+# ---- 操作系统 ----
+Thumbs.db
+Desktop.ini
+.DS_Store

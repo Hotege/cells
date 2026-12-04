@@ -1,0 +1,193 @@
+# Cells — 泊松盘 / Delaunay / Voronoi 连边占地游戏
+
+一个把几何生成与游戏规则彻底分离的 C++17 项目：
+
+- **核心库**（`cells_core`）：泊松盘采样、基于 [CDT](https://github.com/artem-ogre/CDT) 的 Delaunay 三角剖分、外心过滤、带矩形边界的 Voronoi 图、双人游戏状态机。
+- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互。
+
+![对局后期](docs/board-late.png)
+
+*截图由无窗口的 `cells_snapshot` 工具生成：[初始局面](docs/board-initial.png) · [对局后期](docs/board-late.png) · [终局](docs/board-final.png)。*
+
+## 目录结构
+
+```text
+include/cells/core.hpp      核心库公开 API
+src/poisson.cpp             Bridson 泊松盘采样
+src/board.cpp               CDT Delaunay + 外心过滤 + 裁剪 Voronoi + 随机分数
+src/game.cpp                双人连边/闭合格子/额外回合规则
+apps/cells_win32.cpp        Win32 图形界面（菜单栏、参数编辑、无窗口自检/预览）
+apps/cells_cli.cpp          交互式终端界面
+apps/cells_snapshot.cpp     无窗口 SVG 快照工具
+apps/svg_export.hpp         共享的 SVG 渲染器（不属于核心库）
+tests/test_core.cpp         无窗口测试（含窄长棋盘回归用例）
+third_party/CDT             上游 CDT 提交 2a67cbd（MPL-2.0）
+```
+
+## 构建
+
+要求：CMake ≥ 3.20、支持 C++17 的编译器。CDT 已经随仓库提供，不需要联网。
+
+Windows（MinGW + Ninja 或 Visual Studio）：
+
+```powershell
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+Linux / macOS（默认不构建 Win32 UI）：
+
+```bash
+cmake -S . -B build
+cmake --build build
+```
+
+可关闭不需要的目标：
+
+```bash
+cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
+```
+
+## 运行
+
+图形界面（Windows）：
+
+```powershell
+.\build\cells_win32.exe --width 1000 --height 700 --radius 48 --attempts 30 --max-score 9
+```
+
+操作：鼠标点击未连接的边；`R` / `F5` 新开一局；`S` 导出 `cells_ui_snapshot.svg`；`Esc` 退出。
+
+## 在界面里调整参数
+
+窗口带菜单栏，`w`、`h`、`r`、`k`、`n` 都能在运行时改，不用重启：
+
+- **Parameters → Edit parameters…**（快捷键 `P`）：右侧面板切换成参数编辑。`Tab` / `↑` / `↓` 切换字段，直接键入数字，`Enter` 应用，`Esc` 取消；也可以点击字段和 Apply / Cancel 按钮。应用后立刻用同样的 seed 重建棋盘，方便对比不同参数的效果。
+- **Parameters → Reset to defaults**：恢复默认的 1000×700、r=48、k=30、n=9。
+- **Game → New board**（`R`）：保留当前参数，换一个随机 seed。
+- 输入会被校验：字段格式错误、`w`/`h` 超出 100–20000、`r` 超出 2–5000、`k` 超出 1–500、`n` 超出 1–999，或棋盘过密（采样网格过大）时，编辑面板会停在原地并用红字给出原因。
+
+![参数面板](docs/ui-settings.png)
+
+命令行参数仍然有效，只作为启动时的初值：
+
+配色：已连接的边统一使用同一种中性色（不区分是谁连的）；格子的归属只由格子底色体现——浅红为玩家 1，浅蓝为玩家 2。
+
+参数也可使用短别名：`--w`、`--h`、`--r`、`--k`、`--n`、`--s`。
+
+终端界面：
+
+```powershell
+.\build\cells_cli.exe --seed 12345
+```
+
+常用命令：`play <edge>`、`edges open`、`cells`、`auto [count]`、`svg out.svg`、`new [seed]`、`quit`。
+
+无窗口检查界面逻辑（不会创建窗口）：
+
+```powershell
+# 参数解析 / 校验 / 面板布局 / 应用参数的完整链路
+.\build\cells_win32.exe --selftest
+
+# 把当前界面（含参数面板）画到位图，用于检查布局
+.\build\cells_win32.exe --seed 12345 --preview ui.bmp --settings
+```
+
+无窗口自动跑完一局并导出 SVG：
+
+```powershell
+.\build\cells_snapshot.exe --seed 12345 --moves 10000 --output board.svg
+```
+
+## 游戏规则
+
+1. 每个 Voronoi 格子生成时获得一个 `[1, n]` 的均匀随机分数。
+2. 所有可连接的 Voronoi 内部边初始为未连接。
+3. 玩家 1 先手，双方轮流连接一条未连接边。
+4. 一条边连接后，检查它相邻的两个格子。若某个格子的**全部轮廓边**都已完成（可连接边已连接，墙与折叠的退化边天然算完成），该格子封闭，当前玩家获得它的分数。闭合格子是按格子多边形逐边判定的，和屏幕上看到的围合完全一致。
+5. 只要本回合至少封闭了一个格子，当前玩家继续行动一次；即使同时封闭多个格子，也只额外获得一次行动。
+6. 矩形边界是预先存在的墙，不是可连接边；边界格子由 Voronoi 内部边和矩形边共同围成。
+7. 所有可连接边都被连接后游戏结束（此时每个格子必然都已封闭并计分），总分高者获胜，同分平局。
+
+## 几何流程
+
+1. **泊松盘采样**：Bridson 算法，网格加速；任意两点距离不小于 `r`，每个活跃点尝试 `k` 个候选点。
+2. **Delaunay 三角剖分**：将采样点交给 CDT；调用 `eraseSuperTriangle()` 后得到点集的 Delaunay 三角剖分。
+3. **外心过滤**：计算每个三角形的外心与外接圆半径；保留外心位于矩形内的三角形。`Board::triangles` 中同时保留被删除的三角形及其 `kept` 标记，便于检查和可视化。
+4. **有界 Voronoi 图**：对每个站点，从矩形开始，依次用它与 Delaunay 邻居的垂直平分线做半平面裁剪，得到裁剪到矩形内的 Voronoi 格子。
+   - 这一步与“连接保留三角形的外心”等价：被删除三角形的外心在矩形外，裁剪后不会成为任何有界格子的顶点；矩形边界替代了无界射线。
+   - 裁剪过程中直接给每条新边打上“对偶站点”标签，边界边标记为墙；共享边不需要再用浮点坐标反推归属。
+   - 相邻格子共享的同一条内部边被归一化成一个 `Edge`，并被两个格子同时引用。
+5. **退化边折叠**：近共线的站点三连会产生长度不足一个像素的 Voronoi 细边。这种边在屏幕上既看不见也点不中，却仍然要求"连接"，于是格子看上去已经围成、却永远拿不到分。构建棋盘时把短于 `minimumPlayableEdgeLength()`（默认 `0.12 · r`）的边折叠成墙：两侧格子仍保留该段轮廓，**并按已连接边同样的样式绘制**，但不再需要连接它；每个格子至少保留一条可连接边。
+6. **随机分数**：使用与几何生成分离的确定性随机流为每个格子打分。
+
+## 核心库 API
+
+```cpp
+#include "cells/core.hpp"
+
+cells::BoardOptions options;
+options.width = 1000.0;
+options.height = 700.0;
+options.minDistance = 48.0;
+options.attempts = 30;
+options.maxScore = 9;
+options.seed = 12345;
+
+cells::Board board = cells::buildBoard(options);
+cells::Game game(std::move(board));
+
+cells::MoveResult result = game.play(0);
+if (result.status == cells::MoveStatus::Ok) {
+    // result.closedCells / result.pointsGained / result.extraTurn
+}
+```
+
+关键保证：
+
+- `Cell::polygon` 为逆时针有序多边形；矩形边界墙数量记录在 `borderEdgeCount`，折叠的退化边数量记录在 `collapsedEdgeCount`。
+- `Cell::polygonEdgeIds` 与 `polygon` 一一对应：可连接边给出边 id，墙与折叠边为 `-1`；`Cell::isEnclosed()` 用它能精确判定格子是否围成。
+- `Cell::edgeIds` 只包含可连接边，且每条可连接边不短于 `minimumPlayableEdgeLength()`；每条 `Edge` 连接两个不同格子。
+- `Game` 拒绝越界边、重复连接和游戏结束后的操作，失败操作不改变状态。
+- `Game::availableEdges()` 可直接用于提示或 AI。
+- 所有几何与规则代码不依赖 Win32 或任何窗口系统。
+
+## 测试
+
+```powershell
+ctest --test-dir build --output-on-failure
+```
+
+测试完全无窗口，覆盖：
+
+- 泊松点是否在矩形内、最小间距、固定种子可复现；
+- 外心过滤与保留标记是否一致；
+- Voronoi 格子是否完整铺满矩形、边是否恰好被两个格子共享；
+- 边界墙标记、极端长宽比与不同半径下的裁剪；
+- 退化细边已被折叠、所有可连接边都足够长、且没有格子会因为看不见的边而无法计分；
+- 格子闭合状态与"沿多边形逐边判定"的参考模型完全一致；
+- 每条边连接后计分、换手/额外回合、游戏终止和总分守恒；
+- `validateBoardOptions`：默认参数合法，越界/非法值被拒绝，被接受参数都能建出可用棋盘；
+- 非法操作不改变状态；
+- 单站点退化棋盘不会崩溃。
+
+## 修复记录：边角格子"围成却不得分"
+
+**现象**：极少数位于边角、看起来已经完全围合的格子，把周围所有看得见的边都连上之后依然不开、不计分。
+
+**根因**：不是"边落在矩形外无法选中"。排查方式是对每块棋盘做模拟：只连接长度 ≥ 1 屏幕像素的边，然后看还有哪些格子没闭合。结果每块棋盘都有 2～15 个格子残留，而且它们剩余的未连接边都是**长度不足一个像素的退化细边**。
+
+这类细边来自近共线的站点三连（泊松盘采样很常见，在矩形边界附近尤其多）：它们对应的两个 Voronoi 顶点几乎重合，边长为 0.01～1.7 个世界单位，画在屏幕上是 0 像素，点也点不中；但规则要求"所有可连接边都连上"，于是格子永远差这一条看不见的边。
+
+**修复**（"折叠"= 当作墙，不是"默认被某个玩家连上"）：
+
+1. 构建棋盘时把短于 `minimumPlayableEdgeLength()`（= `0.12 · r`，默认 5.76 世界单位，约 3～4 屏幕像素）的边**折叠成墙**（`collapseDegenerateEdges`）。它们不再属于可连接边集合（不在 `Board::edges`、不在 `Cell::edgeIds`、不属于任何玩家），但仍然保留在格子轮廓里，并通过 `Board::collapsedSegments` 交给 UI，按"已连接边"的样式绘制。每个格子至少保留一条可连接边，不会被"开局即闭合"吞掉分数。
+2. 闭合判定改为**沿格子多边形逐边检查**（`Cell::polygonEdgeIds` + `Game::cellEnclosed`），与屏幕上看到的围合完全一致，不再依赖任何计数器。
+3. 游戏只在"所有可连接边都连上"时结束，此时每个格子必然已闭合、每份分数必然被领取一次。
+4. UI 侧对短于 10 px 的边额外画一个方形标记（SVG 与 Win32 同步），任何仍存在的短边都能看见、能点中。
+
+**回归测试**（`testSliverEdgesCannotBlockScoring`）：以"玩家只能连看得见的边"为模型，要求每块棋盘都不留未闭合格子；关掉修复后该测试立即失败（6/6 棋盘、57 条细边）。
+
+## 第三方
+
+Delaunay 三角剖分使用 [artem-ogre/CDT](https://github.com/artem-ogre/CDT)，按上游 MPL-2.0 许可使用。其完整源码与许可证位于 `third_party/CDT`。
