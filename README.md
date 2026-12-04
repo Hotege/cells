@@ -4,6 +4,7 @@
 
 - **核心库**（`cells_core`）：泊松盘采样、基于 [CDT](https://github.com/artem-ogre/CDT) 的 Delaunay 三角剖分、外心过滤、带矩形边界的 Voronoi 图、双人游戏状态机。
 - **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互。
+- **蒙特卡洛模拟层**（`cells_mc`）：可复现的多线程模拟引擎、走子策略与实验，命令行工具 `cells_sim`。见 [docs/montecarlo.md](docs/montecarlo.md)。
 
 ![对局后期](docs/board-late.png)
 
@@ -16,11 +17,16 @@ include/cells/core.hpp      核心库公开 API
 src/poisson.cpp             Bridson 泊松盘采样
 src/board.cpp               CDT Delaunay + 外心过滤 + 裁剪 Voronoi + 随机分数
 src/game.cpp                双人连边/闭合格子/额外回合规则
+include/cells/mc/           蒙特卡洛模拟层公开头文件（引擎、统计、策略、实验）
+src/mc/                     蒙特卡洛模拟层实现
+apps/cells_sim.cpp          蒙特卡洛模拟命令行工具
 apps/cells_win32.cpp        Win32 图形界面（菜单栏、参数编辑、无窗口自检/预览）
 apps/cells_cli.cpp          交互式终端界面
 apps/cells_snapshot.cpp     无窗口 SVG 快照工具
 apps/svg_export.hpp         共享的 SVG 渲染器（不属于核心库）
 tests/test_core.cpp         无窗口测试（含窄长棋盘回归用例）
+tests/test_mc.cpp           模拟层测试（含小棋盘精确解对照）
+docs/montecarlo.md          模拟层架构说明
 third_party/CDT             上游 CDT 提交 2a67cbd（MPL-2.0）
 ```
 
@@ -98,6 +104,18 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 ```powershell
 .\build\cells_snapshot.exe --seed 12345 --moves 10000 --output board.svg
 ```
+
+## 蒙特卡洛模拟
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/cells_sim match  --a greedy --b random --swap-seats   # 策略对局胜率
+./build/cells_sim moves  --width 400 --height 300 --after 20  # 评估当前局面的每条边
+./build/cells_sim boards --trials 2000                        # 随机棋盘集合统计
+```
+
+同样的种子、试次数和分块大小下，结果与线程数无关。分层设计、扩展方法和结果解读见 [docs/montecarlo.md](docs/montecarlo.md)。不需要时用 `-DCELLS_BUILD_MONTECARLO=OFF` 关闭（例如编译器缺少 `std::thread` 支持）。
 
 ## 游戏规则
 

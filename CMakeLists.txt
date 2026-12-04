@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(CELLS_BUILD_TESTS "Build the headless core test suite" ON)
 option(CELLS_BUILD_WIN32_UI "Build the native Win32 UI (Windows only)" ON)
 option(CELLS_BUILD_TOOLS "Build the CLI and SVG snapshot tools" ON)
+option(CELLS_BUILD_MONTECARLO "Build the Monte Carlo simulation layer (needs std::thread)" ON)
 
 # CDT is vendored as a header-only dependency. The source tree is kept intact
 # under third_party/CDT so its MPL-2.0 license and provenance remain clear.
@@ -54,4 +55,29 @@ if(CELLS_BUILD_TESTS)
     add_executable(cells_tests tests/test_core.cpp)
     target_link_libraries(cells_tests PRIVATE cells_core)
     add_test(NAME cells_core_tests COMMAND cells_tests)
+endif()
+
+# Monte Carlo layer: sits on top of the public core API; neither the core nor
+# the UIs depend on it.
+if(CELLS_BUILD_MONTECARLO)
+    set(THREADS_PREFER_PTHREAD_FLAG ON)
+    find_package(Threads REQUIRED)
+
+    add_library(cells_mc STATIC
+        src/mc/playout.cpp
+        src/mc/policy.cpp
+        src/mc/experiments.cpp)
+    add_library(cells::mc ALIAS cells_mc)
+    target_link_libraries(cells_mc PUBLIC cells_core Threads::Threads)
+
+    if(CELLS_BUILD_TOOLS)
+        add_executable(cells_sim apps/cells_sim.cpp)
+        target_link_libraries(cells_sim PRIVATE cells_mc)
+    endif()
+
+    if(CELLS_BUILD_TESTS)
+        add_executable(cells_mc_tests tests/test_mc.cpp)
+        target_link_libraries(cells_mc_tests PRIVATE cells_mc)
+        add_test(NAME cells_mc_tests COMMAND cells_mc_tests)
+    endif()
 endif()
