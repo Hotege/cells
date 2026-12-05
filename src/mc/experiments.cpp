@@ -131,14 +131,23 @@ void MoveEvaluationExperiment::trial(std::uint64_t,
     const int mover = start_.currentPlayer();
     // All candidates of one trial replay the same random stream.
     const Rng shared = rng;
-    for (std::size_t i = 0; i < candidates_.size(); ++i) {
+    workspace.margins.clear();
+    for (int candidate : candidates_) {
         workspace.state = start_;
-        workspace.state.play(candidates_[i]);
+        workspace.state.play(candidate);
         Rng stream = shared;
-        playToEnd(workspace.state, *rollout_, *rollout_, stream);
-        const int margin = workspace.state.score(mover) - workspace.state.score(3 - mover);
-        out.moves[i].wins.add(margin > 0);
-        out.moves[i].margin.add(margin);
+        if (!abort_) {
+            playToEnd(workspace.state, *rollout_, *rollout_, stream);
+        } else if (abort_() ||
+                   !playToEnd(workspace.state, *rollout_, *rollout_, stream, abort_)) {
+            return;
+        }
+        workspace.margins.push_back(workspace.state.score(mover) -
+                                    workspace.state.score(3 - mover));
+    }
+    for (std::size_t i = 0; i < candidates_.size(); ++i) {
+        out.moves[i].wins.add(workspace.margins[i] > 0);
+        out.moves[i].margin.add(workspace.margins[i]);
     }
 }
 

@@ -161,14 +161,47 @@ std::shared_ptr<const Policy> makePolicy(const std::string& spec) {
         "search:<rollouts>, got " + spec);
 }
 
-void playToEnd(PlayoutState& state, const Policy& player1, const Policy& player2, Rng& rng) {
+namespace {
+
+// Moves between two polls of an abort check. Small enough to react quickly on
+// huge boards, where one greedy move can scan every edge.
+constexpr int kMovesPerAbortCheck = 64;
+
+template <class GiveUp>
+void playMoves(PlayoutState& state,
+               const Policy& player1,
+               const Policy& player2,
+               Rng& rng,
+               GiveUp giveUp) {
     const bool tracked = state.tracksEdgeSets();
     state.trackEdgeSets(player1.usesEdgeSets() || player2.usesEdgeSets());
-    while (!state.isOver()) {
+    while (!state.isOver() && !giveUp()) {
         const Policy& mover = state.currentPlayer() == 1 ? player1 : player2;
         state.play(mover.choose(state, rng));
     }
     state.trackEdgeSets(tracked);
+}
+
+} // namespace
+
+void playToEnd(PlayoutState& state, const Policy& player1, const Policy& player2, Rng& rng) {
+    playMoves(state, player1, player2, rng, [] { return false; });
+}
+
+bool playToEnd(PlayoutState& state,
+               const Policy& player1,
+               const Policy& player2,
+               Rng& rng,
+               const AbortCheck& abort) {
+    int untilPoll = 0; // poll before the first move
+    playMoves(state, player1, player2, rng, [&] {
+        if (!abort || untilPoll-- > 0) {
+            return false;
+        }
+        untilPoll = kMovesPerAbortCheck - 1;
+        return abort();
+    });
+    return state.isOver();
 }
 
 } // namespace cells::mc

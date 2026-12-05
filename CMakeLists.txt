@@ -57,8 +57,8 @@ if(CELLS_BUILD_TESTS)
     add_test(NAME cells_core_tests COMMAND cells_tests)
 endif()
 
-# Monte Carlo layer: sits on top of the public core API; neither the core nor
-# the UIs depend on it.
+# Monte Carlo layer: sits on top of the public core API. The core does not
+# depend on it; the UIs use it for the computer opponent when it is built.
 if(CELLS_BUILD_MONTECARLO)
     set(THREADS_PREFER_PTHREAD_FLAG ON)
     find_package(Threads REQUIRED)
@@ -79,9 +79,20 @@ if(CELLS_BUILD_MONTECARLO)
         target_compile_definitions(cells_cli PRIVATE CELLS_HAS_MONTECARLO)
     endif()
 
+    if(TARGET cells_win32)
+        # Computer opponent in the window.
+        target_link_libraries(cells_win32 PRIVATE cells_mc)
+        target_compile_definitions(cells_win32 PRIVATE CELLS_HAS_MONTECARLO)
+    endif()
+
     if(CELLS_BUILD_TESTS)
         add_executable(cells_mc_tests tests/test_mc.cpp)
         target_link_libraries(cells_mc_tests PRIVATE cells_mc)
         add_test(NAME cells_mc_tests COMMAND cells_mc_tests)
+
+        add_executable(cells_opponent_tests tests/test_opponent.cpp)
+        target_include_directories(cells_opponent_tests PRIVATE apps)
+        target_link_libraries(cells_opponent_tests PRIVATE cells_mc)
+        add_test(NAME cells_opponent_tests COMMAND cells_opponent_tests)
     endif()
 endif()

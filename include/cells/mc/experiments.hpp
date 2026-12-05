@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace cells::mc {
@@ -81,6 +82,7 @@ public:
     using Accumulator = MoveEvaluationStats;
     struct Workspace {
         PlayoutState state;
+        std::vector<int> margins; // of the trial in progress
     };
 
     // Evaluates every open edge of `start` ...
@@ -92,14 +94,20 @@ public:
 
     const std::vector<int>& candidates() const { return candidates_; }
 
+    // Optional, for interrupting a run: a trial that sees `abort` return true
+    // gives up and adds nothing, so that all candidates always rest on the same
+    // number of rollouts. Called from all worker threads. Set it before the run.
+    void setAbortCheck(AbortCheck abort) { abort_ = std::move(abort); }
+
     Accumulator makeAccumulator() const;
-    Workspace makeWorkspace() const { return {start_}; }
+    Workspace makeWorkspace() const { return {start_, {}}; }
     void trial(std::uint64_t index, Rng& rng, Workspace& workspace, Accumulator& out) const;
 
 private:
     PlayoutState start_;
     std::shared_ptr<const Policy> rollout_;
     std::vector<int> candidates_;
+    AbortCheck abort_;
 };
 
 struct MoveEstimate {

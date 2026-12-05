@@ -55,8 +55,11 @@ struct SearchResult {
 // the speed of the machine.
 //
 // Every round gives each surviving edge at least one rollout, so very small
-// budgets are overshot. Limits and cancellation take effect between rollouts of
-// the whole candidate set, not within them.
+// rollout budgets are overshot. A time limit is overshot by at most about half
+// of it (100 ms for very short limits); cancellation takes effect within a few
+// moves of the rollouts in progress. If either strikes before every edge has
+// had one rollout, the result has rollouts == 0 and edgeId is the greedy
+// rule's choice.
 SearchResult searchMove(const PlayoutState& position, const SearchOptions& options);
 
 // Convenience overload for a running game; the game is only read.

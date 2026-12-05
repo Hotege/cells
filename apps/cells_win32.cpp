@@ -10,6 +10,9 @@
 
 #include "cells/core.hpp"
 #include "svg_export.hpp"
+#ifdef CELLS_HAS_MONTECARLO
+#include "opponent.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -23,6 +26,8 @@
 #include <filesystem>
 #include <fstream>
 #include <cstring>
+#include <iomanip>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -41,6 +46,18 @@ constexpr int kMenuExit = 40002;
 constexpr int kMenuEditParameters = 40003;
 constexpr int kMenuResetDefaults = 40004;
 constexpr int kMenuControls = 40005;
+#ifdef CELLS_HAS_MONTECARLO
+constexpr int kMenuSeat1 = 40010;
+constexpr int kMenuSeat2 = 40011;
+constexpr int kMenuLevelRandom = 40012; // one id per level, in enum order
+constexpr int kMenuLevelSearch = 40014;
+constexpr int kMenuThinkFirst = 40020; // one id per entry of kThinkChoices
+constexpr double kThinkChoices[] = {0.3, 1.0, 3.0, 10.0};
+constexpr int kThinkChoiceCount = static_cast<int>(std::size(kThinkChoices));
+
+// Posted by the computer's worker thread when it has decided on a move.
+constexpr UINT kComputerReady = WM_APP + 1;
+#endif
 
 constexpr int kParameterCount = 5; // w, h, r, k, n
 const wchar_t* const kParameterLabels[kParameterCount] = {
@@ -73,6 +90,26 @@ COLORREF color(unsigned rgb) {
 std::wstring wstringOf(int value) {
     return std::to_wstring(value);
 }
+
+std::uint64_t timeSeed() {
+    return static_cast<std::uint64_t>(
+        std::chrono::high_resolution_clock::now().time_since_epoch().count());
+}
+
+#ifdef CELLS_HAS_MONTECARLO
+std::wstring widen(const std::string& ascii) {
+    return std::wstring(ascii.begin(), ascii.end());
+}
+
+std::wstring describeLevel(const cells::app::Opponent::Settings& settings) {
+    std::wostringstream out;
+    out << widen(cells::app::ComputerPlayer::levelName(settings.level));
+    if (settings.level == cells::app::ComputerPlayer::Level::Search) {
+        out << L", " << settings.thinkSeconds << L" s";
+    }
+    return out.str();
+}
+#endif
 
 struct App {
     HINSTANCE instance = nullptr;
@@ -112,6 +149,17 @@ struct App {
     HFONT fontCell = nullptr;
     HFONT fontScore = nullptr;
     HFONT fontTurn = nullptr;
+
+#ifdef CELLS_HAS_MONTECARLO
+    // The computer opponent. It thinks on its own thread and wakes the window
+    // with kComputerReady; everything else happens on the UI thread.
+    std::array<RECT, 2> seatTags{}; // "human / computer" switches of players 1, 2
+    cells::app::Opponent opponent{timeSeed(), [this] {
+                                      if (window) {
+                                          PostMessageW(window, kComputerReady, 0, 0);
+                                      }
+                                  }};
+#endif
 
     ~App() {
         destroyFonts();
@@ -181,6 +229,15 @@ struct App {
 
         newButton = RECT{panelCard.left + px(22), panelCard.bottom - px(76),
                          panelCard.right - px(22), panelCard.bottom - px(38)};
+#ifdef CELLS_HAS_MONTECARLO
+        // Top right corner of each player card, see paintPanel().
+        const int tagRight = panelCard.right - px(32);
+        for (int i = 0; i < 2; ++i) {
+            const int top = panelCard.top + px(22) + px(28) + i * px(88) + px(7);
+            seatTags[static_cast<std::size_t>(i)] =
+                RECT{tagRight - px(86), top, tagRight, top + px(21)};
+        }
+#endif
         updateSettingsLayout();
     }
 
@@ -217,21 +274,192 @@ struct App {
         return RECT{second.left, second.bottom + px(8), second.right, second.bottom + px(30)};
     }
 
+    // Schedules a repaint; there is no window in the self test and preview.
+    void redraw() const {
+        if (window) {
+            InvalidateRect(window, nullptr, FALSE);
+        }
+    }
+
+    // True while the game waits for the computer; the user cannot move then.
+    bool computersTurn() const {
+#ifdef CELLS_HAS_MONTECARLO
+        return game && opponent.toMove(*game);
+#else
+        return false;
+#endif
+    }
+
+    // Lets the computer think if it is its turn. It pauses while the parameter
+    // editor is open.
+    void resumeComputer() {
+#ifdef CELLS_HAS_MONTECARLO
+        if (!game || settingsOpen) {
+            return;
+        }
+        try {
+            opponent.resume(*game);
+        } catch (const std::exception& error) {
+            status = L"The computer could not start: " + widen(error.what());
+        }
+        redraw();
+#endif
+    }
+
+    // Must precede every change of the game that the computer did not make.
+    void stopComputer() {
+#ifdef CELLS_HAS_MONTECARLO
+        opponent.stop();
+#endif
+    }
+
+    void forgetComputerTurn() {
+#ifdef CELLS_HAS_MONTECARLO
+        opponent.forgetTurn();
+#endif
+    }
+
+#ifdef CELLS_HAS_MONTECARLO
+    // Handles kComputerReady: play the move, then think about the next one.
+    void computerReady() {
+        if (!game) {
+            return;
+        }
+        const auto report = opponent.update(*game);
+        if (report) {
+            hoverEdge = -1;
+            status = widen(cells::app::describeMove(*report, *game));
+            if (!report->error.empty()) {
+                redraw();
+                return;
+            }
+            if (!game->isOver() && !computersTurn()) {
+                status += L"\nYour move.";
+            }
+        }
+        resumeComputer();
+        redraw();
+    }
+
+    void configureComputer(const cells::app::Opponent::Settings& settings,
+                           const std::wstring& message) {
+        opponent.configure(settings);
+        hoverEdge = -1;
+        status = message;
+        updateComputerMenu();
+        resumeComputer();
+        redraw();
+    }
+
+    void toggleSeat(int player) {
+        cells::app::Opponent::Settings settings = opponent.settings();
+        bool& taken = player == 1 ? settings.seat1 : settings.seat2;
+        taken = !taken;
+        std::wostringstream message;
+        if (taken) {
+            message << L"The computer now plays P" << player << L" (" << describeLevel(settings)
+                    << L").";
+        } else {
+            message << L"P" << player << L" is played by hand again.";
+        }
+        configureComputer(settings, message.str());
+    }
+
+    // Returns false for commands that do not belong to the Computer menu.
+    bool computerCommand(int id) {
+        if (id == kMenuSeat1 || id == kMenuSeat2) {
+            toggleSeat(id == kMenuSeat1 ? 1 : 2);
+            return true;
+        }
+        cells::app::Opponent::Settings settings = opponent.settings();
+        if (id >= kMenuLevelRandom && id <= kMenuLevelSearch) {
+            settings.level = static_cast<cells::app::ComputerPlayer::Level>(id - kMenuLevelRandom);
+        } else if (id >= kMenuThinkFirst && id < kMenuThinkFirst + kThinkChoiceCount) {
+            settings.thinkSeconds = kThinkChoices[id - kMenuThinkFirst];
+        } else {
+            return false;
+        }
+        configureComputer(settings, L"Computer level: " + describeLevel(settings) + L".");
+        return true;
+    }
+
+    void updateComputerMenu() const {
+        const HMENU menu = window ? GetMenu(window) : nullptr;
+        if (!menu) {
+            return;
+        }
+        const cells::app::Opponent::Settings& settings = opponent.settings();
+        auto tick = [menu](int id, bool on) {
+            CheckMenuItem(menu, static_cast<UINT>(id),
+                          MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+        };
+        tick(kMenuSeat1, settings.seat1);
+        tick(kMenuSeat2, settings.seat2);
+        for (int id = kMenuLevelRandom; id <= kMenuLevelSearch; ++id) {
+            tick(id, id - kMenuLevelRandom == static_cast<int>(settings.level));
+        }
+        const bool searching = settings.level == cells::app::ComputerPlayer::Level::Search;
+        for (int i = 0; i < kThinkChoiceCount; ++i) {
+            tick(kMenuThinkFirst + i, std::abs(settings.thinkSeconds - kThinkChoices[i]) < 1e-9);
+            EnableMenuItem(menu, static_cast<UINT>(kMenuThinkFirst + i),
+                           MF_BYCOMMAND | (searching ? MF_ENABLED : MF_GRAYED));
+        }
+    }
+
+    // The player whose human/computer switch is at `point`, or 0.
+    int seatTagAt(POINT point) const {
+        for (int i = 0; i < 2; ++i) {
+            if (PtInRect(&seatTags[static_cast<std::size_t>(i)], point)) {
+                return i + 1;
+            }
+        }
+        return 0;
+    }
+#endif
+
+    void setDefaultStatus() {
+        if (!game) {
+            status = L"";
+        } else if (game->isOver()) {
+            if (game->winner() == 0) {
+                status = L"Game over. It is a draw. Press R for a new board.";
+            } else {
+                std::wostringstream out;
+                out << L"Game over. Player " << game->winner() << L" wins " << game->score(1)
+                    << L":" << game->score(2) << L". Press R for a new board.";
+                status = out.str();
+            }
+        } else if (computersTurn()) {
+            status = L"The computer moves first.";
+        } else {
+            status = L"Click an open edge. Complete a cell to score and play again.";
+#ifdef CELLS_HAS_MONTECARLO
+            if (!opponent.settings().seat1 && !opponent.settings().seat2) {
+                status += L"\nPress C to play against the computer.";
+            }
+#endif
+        }
+    }
+
     void rebuildBoard() {
+        stopComputer();
+        forgetComputerTurn();
         game = std::make_unique<cells::Game>(cells::buildBoard(options));
         hoverEdge = -1;
         layout();
-        InvalidateRect(window, nullptr, FALSE);
+        redraw();
     }
 
     void newBoard(std::uint64_t seed) {
         options.seed = seed;
         rebuildBoard();
-        status = L"Click an open edge. Complete a cell to score and play again.";
-        InvalidateRect(window, nullptr, FALSE);
+        setDefaultStatus();
+        resumeComputer();
+        redraw();
     }
 
     void openSettings() {
+        stopComputer();
         settingsOpen = true;
         settingsRow = 0;
         settingsError.clear();
@@ -242,14 +470,15 @@ struct App {
         settingsText[4] = std::to_wstring(options.maxScore);
         setHover(-1);
         layout();
-        InvalidateRect(window, nullptr, FALSE);
+        redraw();
     }
 
     void closeSettings() {
         settingsOpen = false;
         settingsError.clear();
         layout();
-        InvalidateRect(window, nullptr, FALSE);
+        resumeComputer();
+        redraw();
     }
 
     static bool parseDouble(const std::wstring& text, double& out) {
@@ -290,29 +519,29 @@ struct App {
             !parseDouble(settingsText[2], radius) || !parseInteger(settingsText[3], attempts) ||
             !parseInteger(settingsText[4], maxScore)) {
             settingsError = L"Enter valid numbers in every field.";
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         // Keep the editor within ranges the renderer and the game stay
         // comfortable with; the CLI keeps unrestricted access.
         if (size < 100.0 || size > 20000.0 || height < 100.0 || height > 20000.0) {
             settingsError = L"Width and height must be between 100 and 20000.";
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         if (radius < 2.0 || radius > 5000.0) {
             settingsError = L"Radius must be between 2 and 5000.";
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         if (attempts < 1 || attempts > 500) {
             settingsError = L"Candidates must be between 1 and 500.";
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         if (maxScore < 1 || maxScore > 999) {
             settingsError = L"Max score must be between 1 and 999.";
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         cells::BoardOptions next = options;
@@ -324,7 +553,7 @@ struct App {
         const std::string problem = cells::validateBoardOptions(next);
         if (!problem.empty()) {
             settingsError.assign(problem.begin(), problem.end());
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
             return;
         }
         options = next;
@@ -332,7 +561,8 @@ struct App {
         settingsError.clear();
         rebuildBoard();
         status = L"Parameters applied. Press R for a new board.";
-        InvalidateRect(window, nullptr, FALSE);
+        resumeComputer();
+        redraw();
     }
 
     // Returns true when the key was consumed by the parameter editor.
@@ -360,7 +590,7 @@ struct App {
         default:
             return false;
         }
-        InvalidateRect(window, nullptr, FALSE);
+        redraw();
         return true;
     }
 
@@ -383,11 +613,11 @@ struct App {
         }
         text.push_back(ch);
         settingsError.clear();
-        InvalidateRect(window, nullptr, FALSE);
+        redraw();
     }
 
     int edgeAt(int x, int y) const {
-        if (!game || game->isOver()) {
+        if (!game || game->isOver() || computersTurn()) {
             return -1;
         }
         const double threshold = static_cast<double>(px(9));
@@ -411,12 +641,12 @@ struct App {
     void setHover(int edge) {
         if (edge != hoverEdge) {
             hoverEdge = edge;
-            InvalidateRect(window, nullptr, FALSE);
+            redraw();
         }
     }
 
     void playHovered() {
-        if (!game || game->isOver() || hoverEdge < 0) {
+        if (!game || game->isOver() || hoverEdge < 0 || computersTurn()) {
             return;
         }
         const int edgeId = hoverEdge;
@@ -424,6 +654,7 @@ struct App {
         if (result.status != cells::MoveStatus::Ok) {
             return;
         }
+        forgetComputerTurn();
         hoverEdge = -1;
         std::wostringstream message;
         message << L"P" << result.player << L" connected edge " << edgeId;
@@ -447,7 +678,8 @@ struct App {
             }
         }
         status = message.str();
-        InvalidateRect(window, nullptr, FALSE);
+        resumeComputer();
+        redraw();
     }
 
     void saveSnapshot() {
@@ -462,7 +694,7 @@ struct App {
             file << cells::svg::render(*game, "Win32 UI snapshot");
             status = L"Saved cells_ui_snapshot.svg.";
         }
-        InvalidateRect(window, nullptr, FALSE);
+        redraw();
     }
 };
 
@@ -596,6 +828,15 @@ void paintBoard(App& app, HDC dc) {
         drawEdgeWithMarker(dc, app.gdiPoint(edge.a), app.gdiPoint(edge.b), lineColor, std::max(2, app.px(4)));
     }
 
+#ifdef CELLS_HAS_MONTECARLO
+    // The computer's latest turn stands out until the user moves again.
+    for (int edgeId : app.opponent.recentEdges()) {
+        const cells::Edge& edge = board.edges[static_cast<std::size_t>(edgeId)];
+        drawEdgeWithMarker(dc, app.gdiPoint(edge.a), app.gdiPoint(edge.b), color(0x9b51e0),
+                           std::max(3, app.px(5)));
+    }
+#endif
+
     const POINT topLeft = app.gdiPoint({0.0, 0.0});
     const POINT bottomRight = app.gdiPoint({board.bounds.width, board.bounds.height});
     HPEN borderPen = CreatePen(PS_SOLID, std::max(2, app.px(3)), color(0x27384a));
@@ -719,10 +960,26 @@ void paintPanel(App& app, HDC dc) {
                  RECT{left + app.px(20), top + app.px(28), right - app.px(14), top + app.px(66)},
                  app.fontScore, color(0x233142), DT_RIGHT | DT_SINGLELINE);
         if (!app.game->isOver() && app.game->currentPlayer() == player) {
-            drawText(dc, L"playing now",
+            std::wstring activity = L"playing now";
+#ifdef CELLS_HAS_MONTECARLO
+            if (app.opponent.settings().plays(player)) {
+                activity = app.opponent.thinking()
+                               ? L"thinking (" + describeLevel(app.opponent.settings()) + L")"
+                               : std::wstring(L"computer to move");
+            }
+#endif
+            drawText(dc, activity,
                      RECT{left + app.px(20), top + app.px(50), right - app.px(14), top + app.px(70)},
                      app.fontSmall, accent, DT_LEFT | DT_SINGLELINE);
         }
+#ifdef CELLS_HAS_MONTECARLO
+        const RECT tag = app.seatTags[static_cast<std::size_t>(player - 1)];
+        const bool taken = app.opponent.settings().plays(player);
+        fillRound(dc, tag, app.px(10), taken ? accent : color(0xffffff),
+                  taken ? accent : color(0xd7e2ed), 1);
+        drawText(dc, taken ? L"computer" : L"human", tag, app.fontSmall,
+                 taken ? color(0xffffff) : color(0x5d6b7b), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+#endif
     };
     playerCard(1, y, L"Player 1", color(0xe25845));
     y += app.px(88);
@@ -845,24 +1102,6 @@ void updateMouseTracking(App& app) {
     }
 }
 
-void setDefaultStatus(App& app) {
-    if (!app.game) {
-        app.status = L"";
-    } else if (app.game->isOver()) {
-        if (app.game->winner() == 0) {
-            app.status = L"Game over. It is a draw. Press R for a new board.";
-        } else {
-            std::wostringstream out;
-            out << L"Game over. Player " << app.game->winner() << L" wins "
-                << app.game->score(1) << L":" << app.game->score(2)
-                << L". Press R for a new board.";
-            app.status = out.str();
-        }
-    } else {
-        app.status = L"Click an open edge. Complete a cell to score and play again.";
-    }
-}
-
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     App* app = gApp;
     switch (message) {
@@ -887,9 +1126,18 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             app->width = static_cast<int>(client.right - client.left);
             app->height = static_cast<int>(client.bottom - client.top);
             app->layout();
-            setDefaultStatus(*app);
+            app->setDefaultStatus();
+            app->resumeComputer();
         }
         return 0;
+
+#ifdef CELLS_HAS_MONTECARLO
+    case kComputerReady:
+        if (app) {
+            app->computerReady();
+        }
+        return 0;
+#endif
 
     case WM_SIZE:
         if (app) {
@@ -948,6 +1196,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             GetCursorPos(&point);
             ScreenToClient(hwnd, &point);
             bool overButton = PtInRect(&app->newButton, point) != 0;
+#ifdef CELLS_HAS_MONTECARLO
+            overButton = overButton || app->seatTagAt(point) != 0;
+#endif
             if (app->settingsOpen) {
                 overButton = PtInRect(&app->settingsApply, point) != 0 ||
                              PtInRect(&app->settingsCancel, point) != 0;
@@ -984,6 +1235,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 }
                 return 0;
             }
+#ifdef CELLS_HAS_MONTECARLO
+            if (const int player = app->seatTagAt(point)) {
+                app->toggleSeat(player);
+                return 0;
+            }
+#endif
             if (PtInRect(&app->newButton, point)) {
                 app->newBoard(app->random());
             } else if (PtInRect(&app->boardInner, point)) {
@@ -1022,6 +1279,12 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->saveSnapshot();
                 return 0;
             }
+#ifdef CELLS_HAS_MONTECARLO
+            if (wParam == 'C') {
+                app->toggleSeat(2);
+                return 0;
+            }
+#endif
         }
         return 0;
 
@@ -1041,12 +1304,16 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 app->settingsOpen = false;
                 app->rebuildBoard();
                 app->status = L"Parameters reset to defaults.";
+                app->resumeComputer();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
             case kMenuControls:
                 app->status =
                     L"Click an edge to connect it. R / F5 new board. P parameters. "
+#ifdef CELLS_HAS_MONTECARLO
+                    L"C computer plays P2. "
+#endif
                     L"S snapshot. Esc quits.";
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
@@ -1054,17 +1321,99 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 DestroyWindow(hwnd);
                 return 0;
             default:
+#ifdef CELLS_HAS_MONTECARLO
+                app->computerCommand(LOWORD(wParam));
+#endif
                 break;
             }
         }
         return 0;
 
     case WM_DESTROY:
+        if (app) {
+            app->stopComputer();
+        }
         PostQuitMessage(0);
         return 0;
     }
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
+
+#ifdef CELLS_HAS_MONTECARLO
+// Drives a game against the computer the way the window does, without one:
+// instead of waiting for kComputerReady it polls computerReady().
+int testComputerOpponent() {
+    int failures = 0;
+    auto expect = [&failures](bool condition, const char* what) {
+        if (!condition) {
+            std::fprintf(stderr, "computer opponent: %s\n", what);
+            ++failures;
+        }
+    };
+
+    App probe;
+    probe.dpi = 96;
+    probe.width = 1220;
+    probe.height = 800;
+    probe.options = defaultOptions();
+    probe.options.width = 400.0;
+    probe.options.height = 300.0;
+    probe.options.seed = 7;
+    probe.rebuildBoard();
+
+    for (const RECT& tag : probe.seatTags) {
+        expect(tag.left > probe.panelCard.left && tag.right < probe.panelCard.right &&
+                   tag.top > probe.panelCard.top && tag.bottom < probe.newButton.top,
+               "a seat switch is outside the panel");
+    }
+    expect(probe.seatTags[0].bottom < probe.seatTags[1].top, "the seat switches overlap");
+
+    cells::app::Opponent::Settings settings = probe.opponent.settings();
+    settings.level = cells::app::ComputerPlayer::Level::Search;
+    settings.thinkSeconds = 3600.0;
+    settings.minMoveTime = std::chrono::milliseconds(0);
+    probe.opponent.configure(settings);
+    probe.toggleSeat(1);
+    expect(probe.computersTurn() && probe.opponent.thinking(), "taking seat 1 did not start it");
+
+    const int untouched = probe.game->remainingEdges();
+    probe.hoverEdge = probe.game->availableEdges().front();
+    probe.playHovered();
+    expect(probe.game->remainingEdges() == untouched, "the user moved in the computer's turn");
+
+    probe.openSettings();
+    expect(!probe.opponent.thinking(), "the parameter editor did not pause the computer");
+    probe.closeSettings();
+    expect(probe.opponent.thinking(), "closing the editor did not resume the computer");
+    probe.newBoard(8);
+    expect(probe.opponent.thinking() && probe.opponent.recentEdges().empty(),
+           "a new board did not restart the computer");
+    probe.toggleSeat(1);
+    expect(!probe.opponent.thinking() && !probe.computersTurn(), "giving up seat 1 did not stop it");
+
+    // A whole game: seat 2 is the computer, seat 1 takes the first open edge.
+    settings = probe.opponent.settings();
+    settings.level = cells::app::ComputerPlayer::Level::Greedy;
+    probe.opponent.configure(settings);
+    probe.toggleSeat(2);
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    bool moved = false;
+    while (!probe.game->isOver() && std::chrono::steady_clock::now() < limit) {
+        if (probe.computersTurn()) {
+            probe.computerReady();
+            moved = moved || !probe.opponent.recentEdges().empty();
+            Sleep(1);
+        } else {
+            probe.hoverEdge = probe.game->availableEdges().front();
+            probe.playHovered();
+        }
+    }
+    expect(probe.game->isOver() && moved, "a game against the computer did not finish");
+    expect(probe.status.find(L"Final result") != std::wstring::npos,
+           "the final status does not announce the result");
+    return failures;
+}
+#endif
 
 // Exercises the parameter editor's parsing/validation without creating any
 // window, so the UI logic can be checked from a terminal:
@@ -1239,6 +1588,9 @@ int runSelfTest() {
         std::fprintf(stderr, "applied parameters did not produce a board\n");
         ++failures;
     }
+#ifdef CELLS_HAS_MONTECARLO
+    failures += testComputerOpponent();
+#endif
     std::fprintf(stderr, "self-test: %s (%d failures)\n", failures == 0 ? "ok" : "FAILED", failures);
     return failures == 0 ? 0 : 1;
 }
@@ -1308,14 +1660,11 @@ bool writePreview(App& app, const std::wstring& path, int width, int height) {
     return static_cast<bool>(file);
 }
 
-std::uint64_t timeSeed() {
-    return static_cast<std::uint64_t>(
-        std::chrono::high_resolution_clock::now().time_since_epoch().count());
-}
-
-void parseCommandLine(cells::BoardOptions& options,
-                      std::wstring& previewPath,
-                      bool& previewSettings) {
+void parseCommandLine(App& app, std::wstring& previewPath, bool& previewSettings) {
+    cells::BoardOptions& options = app.options;
+#ifdef CELLS_HAS_MONTECARLO
+    cells::app::Opponent::Settings computer = app.opponent.settings();
+#endif
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) {
@@ -1352,16 +1701,52 @@ void parseCommandLine(cells::BoardOptions& options,
             }
         } else if (arg == L"--settings") {
             previewSettings = true;
+#ifdef CELLS_HAS_MONTECARLO
+        } else if (arg == L"--ai") {
+            const std::wstring seat = value(i, arg);
+            if (seat != L"1" && seat != L"2" && seat != L"both") {
+                throw std::runtime_error("--ai expects 1, 2 or both");
+            }
+            computer.seat1 = computer.seat1 || seat != L"2";
+            computer.seat2 = computer.seat2 || seat != L"1";
+        } else if (arg == L"--level") {
+            const std::wstring name = value(i, arg);
+            computer.level = cells::app::ComputerPlayer::parseLevel(
+                std::string(name.begin(), name.end()));
+        } else if (arg == L"--think") {
+            double seconds = 0.0;
+            if (!App::parseDouble(value(i, arg), seconds) || seconds < 0.001 || seconds > 3600.0) {
+                throw std::runtime_error("--think expects 0.001 to 3600 seconds");
+            }
+            computer.thinkSeconds = seconds;
+        } else if (arg == L"--threads") {
+            int threads = 0;
+            if (!App::parseInteger(value(i, arg), threads) || threads < 0 ||
+                threads > static_cast<int>(cells::mc::kMaxThreads)) {
+                throw std::runtime_error("--threads is out of range");
+            }
+            computer.threads = static_cast<unsigned>(threads);
+#endif
         } else if (arg == L"--help" || arg == L"-h") {
             MessageBoxW(nullptr,
                         L"Cells options:\n"
                         L"  --width <w>  --height <h>  --radius <r>\n"
                         L"  --attempts <k>  --max-score <n>  --seed <integer>\n"
-                        L"  --selftest  (headless check of the parameter editor)\n\n"
-                        L"Menu: Game / Parameters (edit w, h, r, k, n) / Help\n"
-                        L"Keys: R or F5 new board, P parameters, S snapshot, Esc quit\n\n"
-                        L"Mouse: click an open edge\n"
-                        L"R / F5: new board   S: save SVG snapshot   Esc: quit",
+#ifdef CELLS_HAS_MONTECARLO
+                        L"  --ai <1|2|both>  --level <random|greedy|search>\n"
+                        L"  --think <seconds>  --threads <t>\n"
+#endif
+                        L"  --selftest  (headless check of the window logic)\n\n"
+                        L"Menu: Game / "
+#ifdef CELLS_HAS_MONTECARLO
+                        L"Computer / "
+#endif
+                        L"Parameters (edit w, h, r, k, n) / Help\n"
+                        L"Keys: R or F5 new board, P parameters, S snapshot, Esc quit\n"
+#ifdef CELLS_HAS_MONTECARLO
+                        L"C: computer plays player 2 (or click \"human\" on a player card)\n"
+#endif
+                        L"\nMouse: click an open edge",
                         L"Cells", MB_ICONINFORMATION);
             std::exit(0);
         } else {
@@ -1370,6 +1755,9 @@ void parseCommandLine(cells::BoardOptions& options,
         }
     }
     LocalFree(argv);
+#ifdef CELLS_HAS_MONTECARLO
+    app.opponent.configure(computer);
+#endif
 }
 
 } // namespace
@@ -1383,7 +1771,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
         app.options.seed = timeSeed();
         std::wstring previewPath;
         bool previewSettings = false;
-        parseCommandLine(app.options, previewPath, previewSettings);
+        parseCommandLine(app, previewPath, previewSettings);
         app.random.seed(timeSeed() ^ 0x9e3779b97f4a7c15ULL);
         app.game = std::make_unique<cells::Game>(cells::buildBoard(app.options));
 
@@ -1397,7 +1785,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
             if (previewSettings) {
                 app.openSettings();
             } else {
-                setDefaultStatus(app);
+                app.setDefaultStatus();
             }
             if (!writePreview(app, previewPath, app.width, app.height)) {
                 std::fprintf(stderr, "failed to write preview\n");
@@ -1424,6 +1812,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
         AppendMenuW(parameterMenu, MF_STRING, kMenuResetDefaults, L"Reset to &defaults");
         AppendMenuW(helpMenu, MF_STRING, kMenuControls, L"&Controls");
         AppendMenuW(menuBar, MF_POPUP, reinterpret_cast<UINT_PTR>(gameMenu), L"&Game");
+#ifdef CELLS_HAS_MONTECARLO
+        HMENU computerMenu = CreatePopupMenu();
+        if (!computerMenu) {
+            throw std::runtime_error("failed to create the menu bar");
+        }
+        AppendMenuW(computerMenu, MF_STRING, kMenuSeat1, L"Computer plays player &1");
+        AppendMenuW(computerMenu, MF_STRING, kMenuSeat2, L"Computer plays player &2\tC");
+        AppendMenuW(computerMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(computerMenu, MF_STRING, kMenuLevelRandom, L"&Random moves");
+        AppendMenuW(computerMenu, MF_STRING, kMenuLevelRandom + 1, L"&Greedy rule");
+        AppendMenuW(computerMenu, MF_STRING, kMenuLevelSearch, L"Monte Carlo &search");
+        AppendMenuW(computerMenu, MF_SEPARATOR, 0, nullptr);
+        for (int i = 0; i < kThinkChoiceCount; ++i) {
+            std::wostringstream label;
+            label << L"Search up to " << kThinkChoices[i] << L" s per move";
+            AppendMenuW(computerMenu, MF_STRING, static_cast<UINT_PTR>(kMenuThinkFirst + i),
+                        label.str().c_str());
+        }
+        AppendMenuW(menuBar, MF_POPUP, reinterpret_cast<UINT_PTR>(computerMenu), L"&Computer");
+#endif
         AppendMenuW(menuBar, MF_POPUP, reinterpret_cast<UINT_PTR>(parameterMenu), L"&Parameters");
         AppendMenuW(menuBar, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), L"&Help");
 
@@ -1463,6 +1871,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
             throw std::runtime_error("CreateWindowExW failed");
         }
         SetMenu(hwnd, menuBar);
+#ifdef CELLS_HAS_MONTECARLO
+        app.updateComputerMenu();
+#endif
         DrawMenuBar(hwnd);
 
         ShowWindow(hwnd, showCommand);

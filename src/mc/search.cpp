@@ -1,6 +1,7 @@
 #include "cells/mc/search.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -14,6 +15,9 @@ constexpr std::uint64_t kUnlimited = 1ULL << 40;
 // Rollouts merged between two checks of the clock and the cancel flag, when the
 // candidate set is smaller than this.
 constexpr std::uint64_t kRolloutsPerCheck = 32;
+// A timed search lets the trials in progress finish if that overruns the limit
+// by no more than half of it, or by this much for very short limits.
+constexpr std::chrono::milliseconds kMinGrace{100};
 
 bool isCancelled(const SearchOptions& options) {
     return options.cancel != nullptr && options.cancel->load();
@@ -42,6 +46,7 @@ SearchResult searchMove(const PlayoutState& position, const SearchOptions& optio
     const Clock::time_point start = Clock::now();
     const bool timed = options.timeLimit.count() > 0;
     const Clock::time_point deadline = start + options.timeLimit;
+    const Clock::time_point abandon = deadline + std::max(options.timeLimit / 2, kMinGrace);
     const std::shared_ptr<const Policy> rollout =
         options.rollout ? options.rollout : std::make_shared<GreedyPolicy>();
 
@@ -85,7 +90,7 @@ SearchResult searchMove(const PlayoutState& position, const SearchOptions& optio
             candidates.push_back(moves[i].edgeId);
         }
         // One trial is one rollout of every candidate, with a shared stream.
-        const MoveEvaluationExperiment experiment(position, rollout, std::move(candidates));
+        MoveEvaluationExperiment experiment(position, rollout, std::move(candidates));
 
         RunOptions run;
         run.trials = replicates;
@@ -94,24 +99,44 @@ SearchResult searchMove(const PlayoutState& position, const SearchOptions& optio
         run.chunkSize = std::max<std::uint64_t>(1, kRolloutsPerCheck / alive);
 
         StopRule<MoveEvaluationStats> stop;
+        std::atomic<bool> roundOver{false};
         if (timed || options.cancel != nullptr) {
-            stop = [&options, timed, roundEnd](const MoveEvaluationStats&, std::uint64_t) {
-                return isCancelled(options) || (timed && Clock::now() >= roundEnd);
+            stop = [&options, &roundOver, timed, roundEnd](const MoveEvaluationStats&,
+                                                           std::uint64_t) {
+                const bool done = isCancelled(options) || (timed && Clock::now() >= roundEnd);
+                if (done) {
+                    roundOver = true; // the trials still running would be discarded
+                }
+                return done;
             };
+            // On a large board one trial can take far longer than a whole
+            // round, so trials must be interruptible as well.
+            experiment.setAbortCheck([&options, &roundOver, timed, abandon] {
+                return roundOver.load() || isCancelled(options) ||
+                       (timed && Clock::now() >= abandon);
+            });
         }
         const auto outcome = mc::run(experiment, run, stop);
 
-        // The experiment keeps its candidates sorted, the survivors may not be.
-        for (std::size_t i = 0; i < experiment.candidates().size(); ++i) {
-            const int edgeId = experiment.candidates()[i];
-            const auto found = std::find_if(
-                moves.begin(), moves.begin() + static_cast<std::ptrdiff_t>(alive),
-                [edgeId](const MoveEstimate& move) { return move.edgeId == edgeId; });
-            found->stats.wins.merge(outcome.total.moves[i].wins);
-            found->stats.margin.merge(outcome.total.moves[i].margin);
+        // Interrupted trials add nothing; every candidate has the same count.
+        const std::uint64_t completed = outcome.total.moves.front().wins.trials();
+
+        // The experiment keeps its candidates sorted by edge id, the survivors
+        // are ordered by merit.
+        std::vector<std::size_t> byEdge(alive);
+        std::iota(byEdge.begin(), byEdge.end(), std::size_t{0});
+        std::sort(byEdge.begin(), byEdge.end(), [&moves](std::size_t left, std::size_t right) {
+            return moves[left].edgeId < moves[right].edgeId;
+        });
+        for (std::size_t i = 0; i < alive; ++i) {
+            MoveStats& stats = moves[byEdge[i]].stats;
+            stats.wins.merge(outcome.total.moves[i].wins);
+            stats.margin.merge(outcome.total.moves[i].margin);
         }
-        result.rollouts += outcome.report.trials * alive;
-        ++result.rounds;
+        result.rollouts += completed * alive;
+        if (completed > 0) {
+            ++result.rounds;
+        }
 
         // Best survivors first; the tail beyond `alive` keeps its order.
         std::stable_sort(moves.begin(), moves.begin() + static_cast<std::ptrdiff_t>(alive),
@@ -123,11 +148,25 @@ SearchResult searchMove(const PlayoutState& position, const SearchOptions& optio
             result.cancelled = true;
             break;
         }
-        if ((timed && Clock::now() >= deadline) ||
+        if (completed == 0 || (timed && Clock::now() >= deadline) ||
             (options.maxRollouts > 0 && result.rollouts >= options.maxRollouts)) {
             break;
         }
         alive = (alive + 1) / 2;
+    }
+
+    // Not even one rollout of every edge was completed (a huge board, or an
+    // early cancel): there is nothing to rank by, so fall back to the greedy
+    // rule instead of returning an arbitrary edge.
+    if (result.rollouts == 0 && moves.size() > 1) {
+        PlayoutState state = position;
+        state.trackEdgeSets(true);
+        Rng rng(options.seed);
+        const int edgeId = GreedyPolicy().choose(state, rng);
+        const auto chosen =
+            std::find_if(moves.begin(), moves.end(),
+                         [edgeId](const MoveEstimate& move) { return move.edgeId == edgeId; });
+        std::rotate(moves.begin(), chosen, chosen + 1);
     }
 
     if (!moves.empty()) {

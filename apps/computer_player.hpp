@@ -4,6 +4,7 @@
 #include "cells/core.hpp"
 #include "cells/mc/search.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -26,6 +27,8 @@ public:
     Level level = Level::Search;
     double thinkSeconds = 1.0; // search only
     unsigned threads = 0;      // search only, 0 = all
+    // Optional: set to true from another thread to end a search early.
+    const std::atomic<bool>* cancel = nullptr;
 
     static Level parseLevel(const std::string& name) {
         if (name == "random") {
@@ -40,9 +43,10 @@ public:
         throw std::invalid_argument("level must be random, greedy or search: " + name);
     }
 
-    const char* levelName() const {
+    static const char* levelName(Level level) {
         return level == Level::Random ? "random" : level == Level::Greedy ? "greedy" : "search";
     }
+    const char* levelName() const { return levelName(level); }
 
     // Searches the current position at full strength, whatever the level is.
     mc::SearchResult analyse(const Game& game) {
@@ -52,6 +56,7 @@ public:
             kRolloutsPerEdge * static_cast<std::uint64_t>(game.remainingEdges());
         options.threads = threads;
         options.seed = rng_();
+        options.cancel = cancel;
         return mc::searchMove(game, options);
     }
 

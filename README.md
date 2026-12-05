@@ -3,8 +3,8 @@
 一个把几何生成与游戏规则彻底分离的 C++17 项目：
 
 - **核心库**（`cells_core`）：泊松盘采样、基于 [CDT](https://github.com/artem-ogre/CDT) 的 Delaunay 三角剖分、外心过滤、带矩形边界的 Voronoi 图、双人游戏状态机。
-- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互（终端界面的电脑对手另外使用模拟层）。
-- **蒙特卡洛模拟层**（`cells_mc`）：可复现的多线程模拟引擎、走子策略、搜索与实验，提供终端人机对弈和命令行工具 `cells_sim`。见 [docs/montecarlo.md](docs/montecarlo.md)。
+- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互（电脑对手另外使用模拟层）。
+- **蒙特卡洛模拟层**（`cells_mc`）：可复现的多线程模拟引擎、走子策略、搜索与实验，提供图形界面和终端的人机对弈，以及命令行工具 `cells_sim`。见 [docs/montecarlo.md](docs/montecarlo.md)。
 
 ![对局后期](docs/board-late.png)
 
@@ -24,9 +24,11 @@ apps/cells_win32.cpp        Win32 图形界面（菜单栏、参数编辑、无�
 apps/cells_cli.cpp          交互式终端界面
 apps/cells_snapshot.cpp     无窗口 SVG 快照工具
 apps/svg_export.hpp         共享的 SVG 渲染器（不属于核心库）
-apps/computer_player.hpp    电脑对手（供终端界面使用）
+apps/computer_player.hpp    电脑对手：难度与思考时间（两个界面共用）
+apps/opponent.hpp           图形界面的电脑对手：执子方、后台思考、取消（不含窗口代码）
 tests/test_core.cpp         无窗口测试（含窄长棋盘回归用例）
 tests/test_mc.cpp           模拟层测试（含小棋盘精确解对照）
+tests/test_opponent.cpp     后台电脑对手测试
 docs/montecarlo.md          模拟层架构说明
 third_party/CDT             上游 CDT 提交 2a67cbd（MPL-2.0）
 ```
@@ -63,7 +65,27 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 .\build\cells_win32.exe --width 1000 --height 700 --radius 48 --attempts 30 --max-score 9
 ```
 
-操作：鼠标点击未连接的边；`R` / `F5` 新开一局；`S` 导出 `cells_ui_snapshot.svg`；`Esc` 退出。
+操作：鼠标点击未连接的边；`R` / `F5` 新开一局；`C` 让电脑执玩家 2；`S` 导出 `cells_ui_snapshot.svg`；`Esc` 退出。
+
+## 在图形界面里和电脑对弈
+
+```powershell
+.\build\cells_win32.exe --ai 2 --think 1
+```
+
+- **选择执子方**：点击右侧玩家卡片上的 `human` / `computer` 标签，或用菜单 **Computer**；`C` 开关电脑执 P2。两方都交给电脑时可以观战。
+- **难度**：菜单 Computer → Random moves / Greedy rule / Monte Carlo search（默认），搜索可选每步最长 0.3 / 1 / 3 / 10 秒。
+- 电脑在后台线程思考，窗口保持响应；轮到电脑时点击棋盘无效。换棋盘、改设置或打开参数面板会立即中止当前思考（关闭面板后重新开始）。
+- 每步至少间隔约 0.35 秒，连续吃格能看清过程；电脑最近一个回合走的边标为紫色，状态栏给出本回合的边数和得分。
+- 状态栏的 `est. margin` 是搜索对终局分差（电脑减对手）的估计，按双方贪心走子模拟得出，仅供参考。
+- 棋盘非常大（默认 1 秒时大约几千条边以上）时来不及搜索，电脑会改用贪心规则并在状态栏说明。
+
+| 参数 | 作用 |
+| --- | --- |
+| `--ai <1\|2\|both>` | 电脑执哪一方 |
+| `--level <random\|greedy\|search>` | 难度 |
+| `--think <秒>` | 搜索时每步的时间上限，0.001～3600 |
+| `--threads <t>` | 搜索线程数，默认 0（全部） |
 
 ## 在界面里调整参数
 
@@ -78,7 +100,7 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 
 命令行参数仍然有效，只作为启动时的初值：
 
-配色：已连接的边统一使用同一种中性色（不区分是谁连的）；格子的归属只由格子底色体现——浅红为玩家 1，浅蓝为玩家 2。
+配色：已连接的边统一使用同一种中性色（不区分是谁连的）；格子的归属只由格子底色体现——浅红为玩家 1，浅蓝为玩家 2。唯一的例外是电脑最近一个回合走的边会暂时标成紫色。
 
 参数也可使用短别名：`--w`、`--h`、`--r`、`--k`、`--n`、`--s`。
 
@@ -95,7 +117,7 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 无窗口检查界面逻辑（不会创建窗口）：
 
 ```powershell
-# 参数解析 / 校验 / 面板布局 / 应用参数的完整链路
+# 参数解析 / 校验 / 面板布局 / 应用参数，以及一局人机对弈的完整链路
 .\build\cells_win32.exe --selftest
 
 # 把当前界面（含参数面板）画到位图，用于检查布局
@@ -113,7 +135,7 @@ cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/cells_cli --width 400 --height 300 --ai 2             # 终端人机对弈
+./build/cells_cli --width 400 --height 300 --ai 2             # 终端人机对弈（图形界面见上文）
 ./build/cells_sim match  --a greedy --b random --swap-seats   # 策略对局胜率
 ./build/cells_sim best   --seed 12345 --moves 11,351 --think 2 # 为指定局面选一步
 ./build/cells_sim moves  --width 400 --height 300 --after 20  # 评估当前局面的每条边
@@ -193,6 +215,8 @@ ctest --test-dir build --output-on-failure
 - `validateBoardOptions`：默认参数合法，越界/非法值被拒绝，被接受参数都能建出可用棋盘；
 - 非法操作不改变状态；
 - 单站点退化棋盘不会崩溃。
+
+模拟层与后台电脑对手另有 `cells_mc_tests`、`cells_opponent_tests`。
 
 ## 修复记录：边角格子"围成却不得分"
 

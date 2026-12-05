@@ -845,6 +845,108 @@ void testSearch() {
     check(mc::run(match, run).total.aWins.estimate() > 0.85, "The search clearly beats greedy");
 }
 
+// Searches that run out of time or are cancelled in the middle of a trial.
+void testInterruption() {
+    cells::BoardOptions options;
+    options.seed = 12345;
+    const cells::Board board = cells::buildBoard(options);
+    const mc::Topology topology(board);
+    const mc::PlayoutState opening(topology);
+    const mc::GreedyPolicy greedy;
+
+    // The abortable playout is the plain one as long as nobody aborts.
+    mc::PlayoutState plain = opening;
+    mc::PlayoutState polled = opening;
+    mc::Rng a(7);
+    mc::Rng b(7);
+    int polls = 0;
+    mc::playToEnd(plain, greedy, greedy, a);
+    const bool finished = mc::playToEnd(polled, greedy, greedy, b, [&polls] {
+        ++polls;
+        return false;
+    });
+    check(finished && polls > 1 && plain.score(1) == polled.score(1) &&
+              plain.score(2) == polled.score(2) && a() == b(),
+          "An abort check that never fires changes nothing");
+
+    mc::PlayoutState cut = opening;
+    polls = 0;
+    const bool completed = mc::playToEnd(cut, greedy, greedy, b, [&polls] { return ++polls > 2; });
+    check(!completed && !cut.isOver() && cut.openEdgeCount() < opening.openEdgeCount() &&
+              cut.tracksEdgeSets() == opening.tracksEdgeSets(),
+          "An aborted playout stops early and restores the tracking mode");
+
+    // A trial interrupted half way adds nothing to any candidate.
+    mc::MoveEvaluationExperiment experiment(opening, std::make_shared<mc::GreedyPolicy>());
+    std::atomic<int> calls{0};
+    const int limit = static_cast<int>(experiment.candidates().size()) * 40;
+    experiment.setAbortCheck([&calls, limit] { return ++calls > limit; });
+    mc::RunOptions run;
+    run.trials = 1000;
+    run.chunkSize = 1;
+    run.threads = 1;
+    const auto outcome = mc::run(experiment, run, mc::StopRule<mc::MoveEvaluationStats>(
+        [&calls, limit](const mc::MoveEvaluationStats&, std::uint64_t) { return calls > limit; }));
+    const std::uint64_t first = outcome.total.moves.front().wins.trials();
+    bool equal = true;
+    for (const mc::MoveStats& move : outcome.total.moves) {
+        equal = equal && move.wins.trials() == first && move.margin.count() == first;
+    }
+    check(equal && first > 0 && first < outcome.report.trials,
+          "An interrupted trial leaves all candidates with the same count");
+
+    // A cancel flag that is never raised does not alter a rollout-limited search.
+    mc::SearchOptions search;
+    search.maxRollouts = 5000;
+    search.threads = 2;
+    const mc::SearchResult reference = mc::searchMove(opening, search);
+    std::atomic<bool> cancel{false};
+    search.cancel = &cancel;
+    const mc::SearchResult watched = mc::searchMove(opening, search);
+    check(watched.edgeId == reference.edgeId && watched.rollouts == reference.rollouts &&
+              watched.moves.front().stats.margin.mean() ==
+                  reference.moves.front().stats.margin.mean(),
+          "An unused cancel flag changes nothing");
+
+    // A board on which a single round takes far longer than the budget.
+    options.minDistance = 10.0;
+    const cells::Board large = cells::buildBoard(options);
+    const mc::Topology largeTopology(large);
+    const mc::PlayoutState position(largeTopology);
+    auto isSafe = [&position](int edgeId) {
+        for (int i = 0; i < position.safeEdgeCount(); ++i) {
+            if (position.safeEdge(i) == edgeId) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    search = {};
+    search.timeLimit = std::chrono::milliseconds(50);
+    const mc::SearchResult rushed = mc::searchMove(position, search);
+    check(rushed.seconds < 5.0, "The time limit holds on a large board");
+    check(rushed.rollouts == 0 && rushed.rounds == 0 && !rushed.cancelled,
+          "No complete trial fits into a tiny budget on a large board");
+    check(isSafe(rushed.edgeId) && rushed.moves.front().edgeId == rushed.edgeId &&
+              rushed.moves.size() == large.edges.size(),
+          "Without any rollout the search falls back to the greedy rule");
+
+    search.timeLimit = std::chrono::minutes(10);
+    search.cancel = &cancel;
+    std::chrono::steady_clock::time_point raised;
+    std::thread canceller([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        raised = std::chrono::steady_clock::now();
+        cancel = true;
+    });
+    const mc::SearchResult stopped = mc::searchMove(position, search);
+    const auto returned = std::chrono::steady_clock::now();
+    canceller.join();
+    check(stopped.cancelled && returned - raised < std::chrono::seconds(3),
+          "Cancelling takes effect in the middle of a trial");
+}
+
 } // namespace
 
 int main() {
@@ -858,6 +960,7 @@ int main() {
         testPolicies();
         testExperiments();
         testSearch();
+        testInterruption();
     } catch (const std::exception& error) {
         ++gFailures;
         std::cerr << "UNCAUGHT EXCEPTION: " << error.what() << '\n';

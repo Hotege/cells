@@ -4,6 +4,7 @@
 #include "cells/mc/playout.hpp"
 #include "cells/mc/random.hpp"
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -67,5 +68,16 @@ std::shared_ptr<const Policy> makePolicy(const std::string& spec);
 // Plays `state` to the end. `player1` and `player2` move for the respective
 // seat.
 void playToEnd(PlayoutState& state, const Policy& player1, const Policy& player2, Rng& rng);
+
+// Asks long running work to give up. An empty function never does.
+using AbortCheck = std::function<bool()>;
+
+// The same, but polls `abort` every few moves and stops as soon as it returns
+// true. Returns false when the game was left unfinished.
+bool playToEnd(PlayoutState& state,
+               const Policy& player1,
+               const Policy& player2,
+               Rng& rng,
+               const AbortCheck& abort);
 
 } // namespace cells::mc
