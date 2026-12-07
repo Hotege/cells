@@ -35,7 +35,7 @@ APK 包含 `arm64-v8a`、`armeabi-v7a`、`x86_64` 三种 ABI，`minSdk 24`（And
 
 仓库里的 `.github/workflows/android.yml` 在 GitHub Actions 上跑同样的步骤，并把 debug APK 作为构建产物上传。
 
-> **状态说明**：这套工程是在没有 Android SDK/NDK 的环境里写成的，**还没有真正构建过 APK，也没有在真机或模拟器上跑过**。Gradle 脚本与版本号按官方文档编写，界面和系统相关代码只做过下面的"替代验证"。第一次构建如果遇到版本或脚本问题，请按报错调整 `android/` 下的 Gradle 文件；其余部分的逻辑已经有测试保护。
+> **状态说明**：`.github/workflows/android.yml` 在 GitHub Actions 上的第一次运行已经成功：Gradle 9.6 / AGP 9.5.3 / NDK 28 构建出三种 ABI 的 debug APK，桌面集成测试和 JVM 单元测试都通过。**还没有在真机或模拟器上跑过**：界面的实际外观、触摸手感、边到边显示的边距都没人看过，第一次安装后请重点看这些。
 
 ## 没有 Android SDK 时能做的测试
 
@@ -72,6 +72,7 @@ android/
 
 ## 限制
 
+- 构建 `armeabi-v7a` 时编译器会对 CDT 的 `#pragma float_control` 给出 3 条警告（32 位 ARM 不支持该指令）。工程没有使用 `-ffast-math`，浮点本来就是精确语义，这个指令只是 CDT 的保险，警告可以忽略。
 - 单一界面，没有联机、悔棋或回放。
 - 棋盘过密（`w·h/r² > 6000`）会被拒绝，避免手机上建图过慢；接近这个上限（几千个格子）时，拖动和缩放可能不够流畅，因为重绘没有做可见区域裁剪。
 - 导出 SVG 依赖系统的文件选择器（`ACTION_CREATE_DOCUMENT`）。
