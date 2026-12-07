@@ -69,3 +69,10 @@ ipch/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# ---- Android ----
+android/.gradle/
+android/local.properties
+android/app/.cxx/
+*.apk
+*.aab

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cells</string>
+
+    <string name="new_game">New game</string>
+    <string name="board">Board</string>
+    <string name="computer">Computer</string>
+    <string name="more">More</string>
+    <string name="apply">Apply</string>
+    <string name="board_description">Game board. Tap an edge to connect it.</string>
+
+    <string name="player_name">Player %1$d</string>
+    <string name="seat_human">Human</string>
+    <string name="seat_computer">Computer</string>
+    <string name="seat_human_hint">Player %1$d is played by hand. Tap to let the computer play.</string>
+    <string name="seat_computer_hint">The computer plays player %1$d. Tap to play it by hand.</string>
+    <string name="activity_playing">to move</string>
+    <string name="activity_thinking">thinking…</string>
+    <string name="activity_waiting">waiting</string>
+    <string name="activity_winner">winner</string>
+    <string name="info_line">%1$d edges open · %2$d of %3$d cells closed</string>
+
+    <string name="status_start">Tap an open edge. Close a cell to score and move again.</string>
+    <string name="status_confirm">Tap the orange edge again to connect it.</string>
+    <string name="status_computer_turn">The computer is thinking…</string>
+    <string name="status_your_move">Your move.</string>
+    <string name="status_player_to_move">Player %1$d to move.</string>
+    <string name="user_connected">Player %1$d connected an edge.</string>
+    <plurals name="user_closed">
+        <item quantity="one">Player %1$d closed %2$d cell (+%3$d) and moves again.</item>
+        <item quantity="other">Player %1$d closed %2$d cells (+%3$d) and moves again.</item>
+    </plurals>
+    <string name="computer_connected">Computer (player %1$d) connected an edge.</string>
+    <plurals name="computer_closed">
+        <item quantity="one">Computer (player %1$d) closed %2$d cell (+%3$d).</item>
+        <item quantity="other">Computer (player %1$d) closed %2$d cells (+%3$d).</item>
+    </plurals>
+    <string name="computer_turn">This turn: %1$d edges, +%2$d.</string>
+    <string name="computer_no_time">No time to search: greedy move.</string>
+    <string name="computer_search">%1$.1f s, %2$,d playouts, est. final margin %3$+d.</string>
+    <string name="computer_failed">The computer could not move: %1$s</string>
+    <string name="result_won">Game over. You win, %1$d:%2$d.</string>
+    <string name="result_lost">Game over. The computer wins, %1$d:%2$d.</string>
+    <string name="result_winner">Game over. Player %1$d wins, %2$d:%3$d.</string>
+    <string name="result_draw">Game over. A draw, %1$d:%2$d.</string>
+
+    <string name="confirm_new_game">Give up this game and start a new one?</string>
+
+    <string name="board_title">Board</string>
+    <string name="preset_small">Small</string>
+    <string name="preset_medium">Medium</string>
+    <string name="preset_large">Large</string>
+    <string name="label_width">Width w</string>
+    <string name="label_height">Height h</string>
+    <string name="label_radius">Radius r (smaller: more cells)</string>
+    <string name="label_attempts">Candidates k</string>
+    <string name="label_score">Max cell score n</string>
+    <string name="board_note">Applying starts a new game with the same seed.</string>
+    <string name="error_number">Enter a valid number in every field.</string>
+    <string name="error_size">Width and height must be between %1$d and %2$d.</string>
+    <string name="error_radius">Radius must be between %1$d and %2$d.</string>
+    <string name="error_attempts">Candidates must be between 1 and %1$d.</string>
+    <string name="error_score">Max score must be between 1 and %1$d.</string>
+    <string name="error_dense">Too many cells for a phone; use a larger radius or a smaller board.</string>
+    <string name="error_board">No playable board can be built from these values.</string>
+
+    <string name="computer_title">Computer opponent</string>
+    <string name="computer_plays_1">Computer plays player 1 (moves first)</string>
+    <string name="computer_plays_2">Computer plays player 2</string>
+    <string name="level_title">Level</string>
+    <string name="level_random">Random moves</string>
+    <string name="level_greedy">Greedy rule</string>
+    <string name="level_search">Monte Carlo search</string>
+    <string name="think_title">Longest thinking time per move (search only)</string>
+    <string name="seconds">%1$s s</string>
+
+    <string name="reset_view">Show whole board</string>
+    <string name="confirm_taps">Confirm every move</string>
+    <string name="export_svg">Export SVG…</string>
+    <string name="export_done">Saved.</string>
+    <string name="export_failed">The file could not be saved.</string>
+    <string name="rules">Rules</string>
+    <string name="rules_text">Every cell has a score. Players take turns connecting one open edge.\n\nA cell closes when its whole outline is connected; the player who closes it gets its score. The border of the board counts as connected.\n\nWhoever closes at least one cell moves again.\n\nThe game ends when every edge is connected. The higher total wins.\n\nPinch to zoom and drag to move the board. If a tap could mean two edges, one is only marked: tap it again to connect it.</string>
+    <string name="about">About this board</string>
+    <string name="about_text">w %1$s · h %2$s · r %3$s · k %4$d · n %5$d\nseed %6$s\n\n%7$d Poisson sites\n%8$d Voronoi cells\n%9$d playable edges\n%10$d removed triangles\n\nDelaunay triangulation by CDT (MPL-2.0), github.com/artem-ogre/CDT</string>
+</resources>

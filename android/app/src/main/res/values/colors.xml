@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#f3f6fa</color>
+    <color name="card">#ffffff</color>
+    <color name="card_border">#e1e8ef</color>
+    <color name="ink">#233142</color>
+    <color name="muted">#5d6b7b</color>
+    <color name="accent">#40566e</color>
+    <color name="on_accent">#ffffff</color>
+    <color name="player1">#e25845</color>
+    <color name="player2">#2f6fdd</color>
+    <color name="error">#c0392b</color>
+</resources>

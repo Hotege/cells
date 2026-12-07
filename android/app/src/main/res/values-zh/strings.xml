@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cells</string>
+
+    <string name="new_game">新局</string>
+    <string name="board">棋盘</string>
+    <string name="computer">电脑</string>
+    <string name="more">更多</string>
+    <string name="apply">应用</string>
+    <string name="board_description">棋盘。点一条边把它连上。</string>
+
+    <string name="player_name">玩家 %1$d</string>
+    <string name="seat_human">真人</string>
+    <string name="seat_computer">电脑</string>
+    <string name="seat_human_hint">玩家 %1$d 由真人操作，点按改为电脑</string>
+    <string name="seat_computer_hint">玩家 %1$d 由电脑操作，点按改为真人</string>
+    <string name="activity_playing">行动中</string>
+    <string name="activity_thinking">思考中…</string>
+    <string name="activity_waiting">等待中</string>
+    <string name="activity_winner">获胜</string>
+    <string name="info_line">剩余 %1$d 条边 · 已围成 %2$d / %3$d 格</string>
+
+    <string name="status_start">点一条未连接的边。围成格子即得分，并继续行动。</string>
+    <string name="status_confirm">再点一次橙色的边即可连接。</string>
+    <string name="status_computer_turn">电脑思考中…</string>
+    <string name="status_your_move">轮到你了。</string>
+    <string name="status_player_to_move">轮到玩家 %1$d。</string>
+    <string name="user_connected">玩家 %1$d 连了一条边。</string>
+    <plurals name="user_closed">
+        <item quantity="other">玩家 %1$d 围成 %2$d 格（+%3$d），继续行动。</item>
+    </plurals>
+    <string name="computer_connected">电脑（玩家 %1$d）连了一条边。</string>
+    <plurals name="computer_closed">
+        <item quantity="other">电脑（玩家 %1$d）围成 %2$d 格（+%3$d）。</item>
+    </plurals>
+    <string name="computer_turn">本回合共 %1$d 条边，+%2$d 分。</string>
+    <string name="computer_no_time">来不及搜索，按贪心规则走子。</string>
+    <string name="computer_search">用时 %1$.1f 秒，模拟 %2$,d 局，预估终局分差 %3$+d。</string>
+    <string name="computer_failed">电脑无法走子：%1$s</string>
+    <string name="result_won">对局结束，你赢了 %1$d:%2$d。</string>
+    <string name="result_lost">对局结束，电脑获胜 %1$d:%2$d。</string>
+    <string name="result_winner">对局结束，玩家 %1$d 获胜 %2$d:%3$d。</string>
+    <string name="result_draw">对局结束，平局 %1$d:%2$d。</string>
+
+    <string name="confirm_new_game">放弃当前对局，开始新的一局？</string>
+
+    <string name="board_title">棋盘设置</string>
+    <string name="preset_small">小</string>
+    <string name="preset_medium">中</string>
+    <string name="preset_large">大</string>
+    <string name="label_width">宽度 w</string>
+    <string name="label_height">高度 h</string>
+    <string name="label_radius">半径 r（越小格子越多）</string>
+    <string name="label_attempts">候选点数 k</string>
+    <string name="label_score">格子最高分 n</string>
+    <string name="board_note">应用后用当前种子开始新对局。</string>
+    <string name="error_number">每一项都要填有效的数字。</string>
+    <string name="error_size">宽度和高度须在 %1$d 到 %2$d 之间。</string>
+    <string name="error_radius">半径须在 %1$d 到 %2$d 之间。</string>
+    <string name="error_attempts">候选点数须在 1 到 %1$d 之间。</string>
+    <string name="error_score">最高分须在 1 到 %1$d 之间。</string>
+    <string name="error_dense">格子太多，手机吃不消；请加大半径或缩小棋盘。</string>
+    <string name="error_board">这组参数生成不出可玩的棋盘。</string>
+
+    <string name="computer_title">电脑对手</string>
+    <string name="computer_plays_1">电脑执玩家 1（先手）</string>
+    <string name="computer_plays_2">电脑执玩家 2</string>
+    <string name="level_title">难度</string>
+    <string name="level_random">随机走子</string>
+    <string name="level_greedy">贪心规则</string>
+    <string name="level_search">蒙特卡洛搜索</string>
+    <string name="think_title">每步最长思考时间（仅搜索）</string>
+    <string name="seconds">%1$s 秒</string>
+
+    <string name="reset_view">显示整个棋盘</string>
+    <string name="confirm_taps">每步都需二次点击确认</string>
+    <string name="export_svg">导出 SVG…</string>
+    <string name="export_done">已保存。</string>
+    <string name="export_failed">文件保存失败。</string>
+    <string name="rules">玩法</string>
+    <string name="rules_text">每个格子有一个分数，双方轮流连接一条未连接的边。\n\n格子的整个轮廓连满时即封闭，封闭它的玩家得分。棋盘边框视为已连接。\n\n只要本回合封闭了格子，就继续行动。\n\n所有边连完后对局结束，总分高者胜。\n\n双指缩放、拖动可移动棋盘。如果一次点击分不清是哪条边，只会先标记，再点一次才连接。</string>
+    <string name="about">本局信息</string>
+    <string name="about_text">w %1$s · h %2$s · r %3$s · k %4$d · n %5$d\n种子 %6$s\n\n泊松点 %7$d\nVoronoi 格子 %8$d\n可连接边 %9$d\n移除的三角形 %10$d\n\nDelaunay 三角剖分使用 CDT（MPL-2.0），github.com/artem-ogre/CDT</string>
+</resources>

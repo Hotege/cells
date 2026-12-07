@@ -144,6 +144,10 @@ cmake --build build
 
 同样的种子、试次数和分块大小下，结果与线程数无关。分层设计、扩展方法和结果解读见 [docs/montecarlo.md](docs/montecarlo.md)。不需要时用 `-DCELLS_BUILD_MONTECARLO=OFF` 关闭（例如编译器缺少 `std::thread` 支持）。
 
+## Android 版
+
+`android/` 是手机版：界面用 Java 重写，棋盘、规则和电脑对手通过 JNI 复用本仓库的 C++ 代码。构建方式、功能和已知限制见 [android/README.md](android/README.md)；构建前需要 `git submodule update --init` 取出 CDT。
+
 ## 游戏规则
 
 1. 每个 Voronoi 格子生成时获得一个 `[1, n]` 的均匀随机分数。

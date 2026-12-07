@@ -1,0 +1,54 @@
+package io.github.hotege.cells.engine;
+
+/** The unchanging geometry of a board, in world units. The arrays must not be modified. */
+public final class BoardData {
+    public final float width;
+    public final float height;
+    public final int sites;
+    public final int removedTriangles;
+    /** Per edge: ax, ay, bx, by. The index of an edge is its id. */
+    public final float[] edges;
+    /** x, y of every cell polygon vertex, cell after cell. */
+    public final float[] polygonPoints;
+    /** cellCount() + 1 entries: the first vertex of each cell in polygonPoints. */
+    public final int[] cellOffsets;
+    /** Per cell: x, y of the centroid. */
+    public final float[] cellLabels;
+    public final int[] cellScores;
+    /** Collapsed degenerate edges, drawn like connected ones. Per segment: ax, ay, bx, by. */
+    public final float[] walls;
+    /** The Poisson radius, a measure of the size of a cell. */
+    public final float radius;
+
+    public BoardData(float width, float height, float radius, int sites, int removedTriangles,
+                     float[] edges, float[] polygonPoints, int[] cellOffsets, float[] cellLabels,
+                     int[] cellScores, float[] walls) {
+        this.width = width;
+        this.height = height;
+        this.radius = radius;
+        this.sites = sites;
+        this.removedTriangles = removedTriangles;
+        this.edges = edges;
+        this.polygonPoints = polygonPoints;
+        this.cellOffsets = cellOffsets;
+        this.cellLabels = cellLabels;
+        this.cellScores = cellScores;
+        this.walls = walls;
+    }
+
+    public int edgeCount() {
+        return edges.length / 4;
+    }
+
+    public int cellCount() {
+        return cellScores.length;
+    }
+
+    public int totalScore() {
+        int total = 0;
+        for (int score : cellScores) {
+            total += score;
+        }
+        return total;
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/reset_view" android:title="@string/reset_view" />
+    <item android:id="@+id/confirm_taps" android:title="@string/confirm_taps" android:checkable="true" />
+    <item android:id="@+id/export_svg" android:title="@string/export_svg" />
+    <item android:id="@+id/rules" android:title="@string/rules" />
+    <item android:id="@+id/about" android:title="@string/about" />
+</menu>

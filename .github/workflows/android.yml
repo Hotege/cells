@@ -1,0 +1,63 @@
+name: android
+
+# Builds the Android app and runs its tests. The debug APK is attached to the run.
+on:
+  push:
+    paths:
+      - "android/**"
+      - "src/**"
+      - "include/**"
+      - "apps/**"
+      - "third_party/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "src/**"
+      - "include/**"
+      - "apps/**"
+      - "third_party/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The versions below must match android/app/build.gradle.kts.
+      - name: Install SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      # JNI bridge and game logic on a desktop JVM, without the Android SDK.
+      - name: Host test
+        run: android/hosttest/run.sh "$RUNNER_TEMP/hosttest"
+
+      - name: Unit tests and debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cells-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
