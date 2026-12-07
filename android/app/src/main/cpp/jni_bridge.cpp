@@ -120,6 +120,7 @@ cells::BoardOptions boardOptions(jdouble width, jdouble height, jdouble radius, 
     options.attempts = attempts;
     options.maxScore = maxScore;
     options.seed = static_cast<std::uint64_t>(seed);
+    options.minEdgeFraction = cells::android::kMinEdgeFraction;
     return options;
 }
 

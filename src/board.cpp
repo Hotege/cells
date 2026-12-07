@@ -386,6 +386,10 @@ std::string validateBoardOptions(const BoardOptions& options) {
     if (!std::isfinite(options.minDistance) || options.minDistance <= 0.0) {
         return "radius must be finite and positive";
     }
+    if (!std::isfinite(options.minEdgeFraction) || options.minEdgeFraction < 0.0 ||
+        options.minEdgeFraction > 1.0) {
+        return "minimum edge fraction must be between 0 and 1";
+    }
     if (options.attempts <= 0) {
         return "candidates per point must be at least 1";
     }
@@ -402,10 +406,10 @@ std::string validateBoardOptions(const BoardOptions& options) {
 }
 
 double minimumPlayableEdgeLength(const BoardOptions& options) {
-    // 12% of the Poisson radius: at the smallest supported window the board is
-    // scaled by roughly 0.55 px per world unit, so this keeps every playable
-    // edge at least ~3 px long instead of a sub-pixel sliver.
-    return 0.12 * options.minDistance;
+    // By default 12% of the Poisson radius: at the smallest supported window
+    // the board is scaled by roughly 0.55 px per world unit, so this keeps
+    // every playable edge at least ~3 px long instead of a sub-pixel sliver.
+    return options.minEdgeFraction * options.minDistance;
 }
 
 Board buildBoard(const BoardOptions& options, BoardStats* statsOut) {

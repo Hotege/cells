@@ -16,6 +16,15 @@
 
 namespace cells::android {
 
+// Voronoi edges shorter than this fraction of the radius are collapsed into
+// walls when the board is built (BoardOptions::minEdgeFraction). The desktop
+// default of 0.12 leaves edges of 3 to 6 dp on a phone screen, too short for a
+// finger; at 0.35 the shortest edge is about 8 dp on the large preset and 12 dp
+// on the medium one when the whole board is shown, and about 15% of the edges
+// (instead of 5%) become walls. A saved game made with another value is
+// recognised by its fingerprint and not restored.
+constexpr double kMinEdgeFraction = 0.35;
+
 // Not thread safe: call everything from one thread. `ready` runs on the
 // computer's worker thread and must only post a notification.
 class Session {

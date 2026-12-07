@@ -436,6 +436,42 @@ void testSliverEdgesCannotBlockScoring() {
           "The regression boards really contained degenerate sliver edges");
 }
 
+void testMinEdgeFraction() {
+    cells::BoardOptions options;
+    options.width = 700.0;
+    options.height = 1000.0;
+    options.minDistance = 48.0;
+    checkNear(cells::minimumPlayableEdgeLength(options), 0.12 * 48.0, 1e-12,
+              "The default minimum edge length is 12% of the radius");
+
+    // A larger fraction collapses more short edges, and every edge that stays
+    // playable is at least that long.
+    cells::BoardOptions coarse = options;
+    coarse.minEdgeFraction = 0.35;
+    checkNear(cells::minimumPlayableEdgeLength(coarse), 0.35 * 48.0, 1e-12,
+              "The minimum edge length follows the option");
+    for (std::uint64_t seed : {1ULL, 7ULL, 31ULL, 2024ULL}) {
+        options.seed = seed;
+        coarse.seed = seed;
+        const cells::Board fine = cells::buildBoard(options);
+        const cells::Board board = cells::buildBoard(coarse);
+        check(board.stats.collapsedEdges > fine.stats.collapsedEdges,
+              "A larger minimum edge fraction collapses more edges");
+        check(board.edges.size() < fine.edges.size(),
+              "A larger minimum edge fraction leaves fewer playable edges");
+        check(board.cells.size() == fine.cells.size(), "The cells themselves do not change");
+        for (const cells::Edge& edge : board.edges) {
+            check(cells::distance(edge.a, edge.b) >=
+                      cells::minimumPlayableEdgeLength(coarse) - 1e-9,
+                  "Every playable edge is at least the requested length");
+        }
+        for (const cells::Cell& cell : board.cells) {
+            check(!cell.edgeIds.empty() || cell.borderEdgeCount == static_cast<int>(cell.polygon.size()),
+                  "A cell never loses all its playable edges");
+        }
+    }
+}
+
 void testEnclosedCellsAlwaysScore() {
     // Ground truth: a cell is scored exactly when every playable polygon edge
     // is connected; walls and collapsed slivers never need a move. Verified by
@@ -493,6 +529,15 @@ void testValidateBoardOptions() {
     bad = options;
     bad.minDistance = 0.0;
     check(rejected(bad), "Zero radius is rejected");
+    bad = options;
+    bad.minEdgeFraction = -0.1;
+    check(rejected(bad), "A negative minimum edge fraction is rejected");
+    bad = options;
+    bad.minEdgeFraction = 1.5;
+    check(rejected(bad), "A minimum edge fraction above 1 is rejected");
+    bad = options;
+    bad.minEdgeFraction = std::numeric_limits<double>::quiet_NaN();
+    check(rejected(bad), "A NaN minimum edge fraction is rejected");
     bad = options;
     bad.attempts = 0;
     check(rejected(bad), "Zero candidates is rejected");
@@ -596,6 +641,7 @@ int main() {
         testBoard(7450415430882926426ULL, 1933.0, 1205.0, 73.0, 9);
         testCornerCellClosure();
         testSliverEdgesCannotBlockScoring();
+        testMinEdgeFraction();
         testEnclosedCellsAlwaysScore();
         for (std::uint64_t seed : {1ULL, 7ULL, 2024ULL}) {
             testGame(seed);

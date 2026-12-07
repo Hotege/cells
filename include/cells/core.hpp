@@ -54,6 +54,10 @@ struct BoardOptions {
     int attempts = 30;           // k: candidates per active point
     int maxScore = 9;            // n: scores are uniform integers in [1, n]
     std::uint64_t seed = 0x9e3779b97f4a7c15ULL;
+    // Voronoi edges shorter than minEdgeFraction * r are collapsed into walls;
+    // see minimumPlayableEdgeLength(). A UI driven by a finger needs a larger
+    // value than one driven by a mouse.
+    double minEdgeFraction = 0.12;
 };
 
 // One triangle of the CDT Delaunay triangulation.
@@ -136,7 +140,8 @@ struct Board {
 // same message, so a UI can validate input before rebuilding.
 std::string validateBoardOptions(const BoardOptions& options);
 
-// Every playable edge is at least this long. Shorter Voronoi edges are
+// Every playable edge is at least this long (unless collapsing it would leave
+// a cell without any playable edge). Shorter Voronoi edges are
 // numerical slivers produced by near-collinear sites: on screen they are a
 // fraction of a pixel, so a cell could look fully enclosed while one invisible
 // edge was still open and the cell was never scored. Such edges are collapsed
