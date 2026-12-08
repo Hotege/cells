@@ -48,16 +48,6 @@ final class CanvasPainter implements Painter {
     }
 
     @Override
-    public void marker(float x, float y, float half, int color) {
-        fill.setColor(color);
-        canvas.drawRect(x - half, y - half, x + half, y + half, fill);
-        stroke.setStrokeCap(Paint.Cap.BUTT);
-        stroke.setStrokeWidth(1);
-        stroke.setColor(0xffffffff);
-        canvas.drawRect(x - half, y - half, x + half, y + half, stroke);
-    }
-
-    @Override
     public void strokeRect(float left, float top, float right, float bottom, float width,
                            int color) {
         stroke.setStrokeCap(Paint.Cap.BUTT);

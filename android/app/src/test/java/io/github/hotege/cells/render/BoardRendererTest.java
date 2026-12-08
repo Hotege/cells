@@ -18,7 +18,6 @@ public class BoardRendererTest {
         final List<Integer> fills = new ArrayList<>();
         final List<Integer> lines = new ArrayList<>();
         final List<String> texts = new ArrayList<>();
-        int markers;
 
         @Override
         public void fillPolygon(float[] xy, int count, int color) {
@@ -28,11 +27,6 @@ public class BoardRendererTest {
         @Override
         public void line(float x1, float y1, float x2, float y2, float width, int color) {
             lines.add(color);
-        }
-
-        @Override
-        public void marker(float x, float y, float half, int color) {
-            markers++;
         }
 
         @Override
@@ -67,7 +61,6 @@ public class BoardRendererTest {
         assertEquals(List.of(BoardRenderer.FILL_PLAYER1, BoardRenderer.FILL_PLAYER2), r.fills);
         assertEquals(List.of("7", "3"), r.texts);
         assertEquals(List.of(BoardRenderer.OPEN_EDGE, BoardRenderer.OPEN_EDGE), r.lines);
-        assertEquals(1, r.markers); // the short edge
     }
 
     @Test
@@ -80,10 +73,9 @@ public class BoardRendererTest {
     }
 
     @Test
-    public void aBoardShownVerySmallHasNeitherScoresNorMarkers() {
+    public void aBoardShownVerySmallHasNoScores() {
         Recorder r = draw(TestStates.of(new byte[2], new byte[2]), 20, 10, -1);
         assertTrue(r.texts.isEmpty());
-        assertEquals(0, r.markers);
         assertEquals(2, r.fills.size());
     }
 }

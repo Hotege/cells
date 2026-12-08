@@ -21,7 +21,6 @@ public final class BoardRenderer {
 
     private final float density;
     private float[] polygon = new float[64];
-    private float markerBelow;
 
     /** @param density pixels per density independent pixel */
     public BoardRenderer(float density) {
@@ -32,9 +31,6 @@ public final class BoardRenderer {
     public void draw(Painter painter, BoardData board, GameState state, Viewport view,
                      int highlight) {
         float cellSize = board.radius * view.scale(); // roughly, in pixels
-        // Edges much shorter than their cells get a square, so that they can be
-        // seen and tapped. Not on a board so small that the squares would merge.
-        markerBelow = cellSize < 20 * density ? 0 : Math.min(8 * density, 0.3f * cellSize);
         // Lines grow a little when zoomed in and thin out on dense boards.
         float weight = density * (float) Math.min(1.6, Math.sqrt(view.zoom()))
                 * Math.max(0.4f, Math.min(1f, cellSize / (26 * density)));
@@ -114,10 +110,6 @@ public final class BoardRenderer {
             return;
         }
         painter.line(x1, y1, x2, y2, width, color);
-        if (Math.hypot(x2 - x1, y2 - y1) < markerBelow) {
-            painter.marker((x1 + x2) / 2, (y1 + y2) / 2, Math.max(2 * density, 0.8f * width),
-                    color);
-        }
     }
 
     private void drawScores(Painter painter, BoardData board, Viewport view, float size) {
