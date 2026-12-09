@@ -66,7 +66,7 @@ struct Triangle {
 
 // A bounded Voronoi cell. The polygon is ordered counter-clockwise.
 // A polygon edge is non-playable when it lies on the rectangle border (a wall)
-// or when the underlying Voronoi edge was collapsed as degenerate; see
+// or when the underlying Voronoi edge was collapsed into a wall; see
 // minimumPlayableEdgeLength().
 struct Cell {
     int id = -1;
@@ -78,12 +78,20 @@ struct Cell {
     // a wall / a collapsed degenerate boundary.
     std::vector<int> polygonEdgeIds;
     int borderEdgeCount = 0;    // polygon edges lying on the rectangle border
-    int collapsedEdgeCount = 0; // degenerate Voronoi edges collapsed to walls
-    int score = 0;              // random value in [1, maxScore]
+    int collapsedEdgeCount = 0; // Voronoi edges collapsed to walls
+    // Random value in [1, maxScore], or 0 for a dead cell (see dead()).
+    int score = 0;
 
     // True when every polygon edge is either a wall, collapsed, or connected.
     // `connected` is indexed by edge id and is false for invalid ids.
     bool isEnclosed(const std::vector<unsigned char>& connected) const;
+
+    // A dead cell has no playable edge: the walls and the edges marked as
+    // connected when the board was built (see minimumPlayableEdgeLength()) already
+    // enclose it. It is closed from the start, nobody can claim it, and its score
+    // is 0. Every user interface asks this instead of working it out for itself,
+    // and shows such a cell as dead (grey, no score).
+    bool dead() const { return edgeIds.empty(); }
 };
 
 // A playable Voronoi edge shared by exactly two cells.
@@ -102,7 +110,7 @@ struct BoardStats {
     std::size_t removedTriangles = 0;
     std::size_t cells = 0;
     std::size_t edges = 0;            // playable edges
-    std::size_t collapsedEdges = 0;   // degenerate edges merged into walls
+    std::size_t collapsedEdges = 0;   // edges collapsed into walls
     double totalCellArea = 0.0;
 };
 
@@ -120,9 +128,10 @@ struct Board {
     std::vector<Triangle> triangles; // all Delaunay triangles, with kept flags
     std::vector<Cell> cells;
     std::vector<Edge> edges;
-    // Degenerate Voronoi edges collapsed into walls. They are no longer
-    // playable, but they are still part of the cells' outline, so renderers
-    // should draw them as ordinary walls instead of leaving a gap.
+    // Voronoi edges collapsed into walls (too short, or the last edge of a cell
+    // that one move would close). They are no longer playable, but they are
+    // still part of the cells' outline, so renderers should draw them as
+    // connected edges instead of leaving a gap.
     std::vector<Segment> collapsedSegments;
     BoardStats stats;
 
@@ -141,6 +150,13 @@ std::string validateBoardOptions(const BoardOptions& options);
 // fraction of a pixel, so a cell could look fully enclosed while one invisible
 // edge was still open and the cell was never scored. Such edges are collapsed
 // into walls while building the board.
+//
+// Collapsing can leave a cell with a single playable edge, usually in a corner,
+// and one move would then close it for whoever plays first. That last edge is
+// collapsed as well, which closes the cell from the start with a score of 0 and
+// may in turn leave a neighbour with a single edge; this repeats until no cell
+// is left with exactly one playable edge. The only exception is a board with a
+// single playable edge in total, which keeps it so that there is a game.
 double minimumPlayableEdgeLength(const BoardOptions& options);
 
 // Generate a maximal-ish Poisson-disk point set in [0,w] x [0,h].

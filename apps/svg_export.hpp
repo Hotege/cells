@@ -102,9 +102,14 @@ inline std::string render(const Game& game, const std::string& title = "Cells") 
             fill = "#fbe1dc";
         } else if (owner == 2) {
             fill = "#dce8ff";
+        } else if (cell.dead()) {
+            fill = "#e2e6eb";
         }
         out << "<polygon points=\"" << points(cell.polygon, scale, offsetX, offsetY)
             << "\" fill=\"" << fill << "\" stroke=\"#d5dee8\" stroke-width=\"0.8\"/>\n";
+        if (cell.dead()) {
+            continue; // a dead cell shows no score
+        }
 
         const Vec2 center = polygonCentroid(cell.polygon);
         const double margin = 20.0;
