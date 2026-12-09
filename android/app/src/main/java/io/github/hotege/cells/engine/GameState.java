@@ -17,11 +17,11 @@ public final class GameState {
     public final byte[] edgeConnected;
     /** Per cell: 0 when unclaimed, otherwise the player who closed it. */
     public final byte[] cellOwners;
-    /** Edges of the computer's latest turn, oldest first. */
-    public final int[] recentEdges;
+    /** The edge connected last, by either player, or -1 before the first move. */
+    public final int lastEdge;
 
     /** {@code header} has the layout written by the native function state(). */
-    GameState(int[] header, byte[] edgeConnected, byte[] cellOwners, int[] recentEdges) {
+    GameState(int[] header, byte[] edgeConnected, byte[] cellOwners, int lastEdge) {
         currentPlayer = header[0];
         score1 = header[1];
         score2 = header[2];
@@ -33,7 +33,7 @@ public final class GameState {
         computersTurn = header[8] != 0;
         this.edgeConnected = edgeConnected;
         this.cellOwners = cellOwners;
-        this.recentEdges = recentEdges;
+        this.lastEdge = lastEdge;
     }
 
     public int score(int player) {

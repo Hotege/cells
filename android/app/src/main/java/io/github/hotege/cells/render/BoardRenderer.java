@@ -4,9 +4,9 @@ import io.github.hotege.cells.engine.BoardData;
 import io.github.hotege.cells.engine.GameState;
 
 /**
- * Draws a position with the colours of the desktop window: connected edges are
- * all alike, only the cell fill says who owns a cell, and the computer's latest
- * turn stands out.
+ * Draws a position: connected edges are solid and all alike, open edges are
+ * dashed, only the cell fill says who owns a cell, and the edge connected last
+ * stands out.
  */
 public final class BoardRenderer {
     static final int FILL_OPEN = 0xfff8fafc;
@@ -15,12 +15,16 @@ public final class BoardRenderer {
     static final int OPEN_EDGE = 0xff96a3b2;
     static final int CONNECTED_EDGE = 0xff40566e;
     static final int HIGHLIGHT_EDGE = 0xfff2994a;
-    static final int COMPUTER_EDGE = 0xff9b51e0;
+    static final int LAST_EDGE = 0xff00b050;
+    static final int LAST_EDGE_RIM = 0xffffffff;
     static final int BORDER = 0xff27384a;
     static final int SCORE = 0xff344255;
 
     private final float density;
     private float[] polygon = new float[64];
+    /** Dashes of the open edges, four numbers each, drawn in one go. */
+    private float[] dashes = new float[256];
+    private int dashCount;
 
     /** @param density pixels per density independent pixel */
     public BoardRenderer(float density) {
@@ -42,16 +46,22 @@ public final class BoardRenderer {
         }
         for (int id = 0; id < board.edgeCount(); id++) {
             if (!state.isConnected(id)) {
-                edge(painter, board.edges, 4 * id, view, 1.6f * weight, OPEN_EDGE);
+                openEdge(painter, board.edges, 4 * id, view, 1.7f * weight);
             }
+        }
+        if (dashCount > 0) {
+            painter.segments(dashes, dashCount, 1.7f * weight, OPEN_EDGE);
+            dashCount = 0;
         }
         for (int id = 0; id < board.edgeCount(); id++) {
             if (state.isConnected(id)) {
                 edge(painter, board.edges, 4 * id, view, 3.2f * weight, CONNECTED_EDGE);
             }
         }
-        for (int id : state.recentEdges) {
-            edge(painter, board.edges, 4 * id, view, 4.2f * weight, COMPUTER_EDGE);
+        if (state.lastEdge >= 0 && state.lastEdge < board.edgeCount()) {
+            // A white rim keeps it apart from the walls and dashes around it.
+            edge(painter, board.edges, 4 * state.lastEdge, view, 8.4f * weight, LAST_EDGE_RIM);
+            edge(painter, board.edges, 4 * state.lastEdge, view, 5f * weight, LAST_EDGE);
         }
         if (highlight >= 0 && highlight < board.edgeCount() && !state.isConnected(highlight)) {
             edge(painter, board.edges, 4 * highlight, view, 5.5f * weight, HIGHLIGHT_EDGE);
@@ -103,13 +113,55 @@ public final class BoardRenderer {
         float y1 = view.screenY(segments[at + 1]);
         float x2 = view.screenX(segments[at + 2]);
         float y2 = view.screenY(segments[at + 3]);
-        float reach = 8 * density;
-        if (Math.max(x1, x2) < -reach || Math.max(y1, y2) < -reach
-                || Math.min(x1, x2) > view.viewWidth() + reach
-                || Math.min(y1, y2) > view.viewHeight() + reach) {
+        if (onScreen(view, x1, y1, x2, y2)) {
+            painter.line(x1, y1, x2, y2, width, color);
+        }
+    }
+
+    /**
+     * An open edge as evenly spaced dashes that start and end exactly on its
+     * ends; the dashes are collected and drawn together by the caller. An edge
+     * too short for two dashes is drawn solid.
+     */
+    private void openEdge(Painter painter, float[] segments, int at, Viewport view,
+                          float width) {
+        float x1 = view.screenX(segments[at]);
+        float y1 = view.screenY(segments[at + 1]);
+        float x2 = view.screenX(segments[at + 2]);
+        float y2 = view.screenY(segments[at + 3]);
+        if (!onScreen(view, x1, y1, x2, y2)) {
             return;
         }
-        painter.line(x1, y1, x2, y2, width, color);
+        float length = (float) Math.hypot(x2 - x1, y2 - y1);
+        float wanted = Math.max(3 * width, 4.5f * density);
+        float gap = Math.max(2 * width, 3 * density);
+        int count = (int) ((length + gap) / (wanted + gap));
+        if (count < 2) {
+            painter.line(x1, y1, x2, y2, width, OPEN_EDGE);
+            return;
+        }
+        if (4 * (dashCount + count) > dashes.length) {
+            dashes = java.util.Arrays.copyOf(dashes, 2 * Math.max(dashes.length, 4 * count));
+        }
+        float dash = (length - (count - 1) * gap) / count; // at least `wanted`
+        float ux = (x2 - x1) / length;
+        float uy = (y2 - y1) / length;
+        for (int i = 0; i < count; i++) {
+            float from = i * (dash + gap);
+            float to = from + dash;
+            int k = 4 * dashCount++;
+            dashes[k] = x1 + ux * from;
+            dashes[k + 1] = y1 + uy * from;
+            dashes[k + 2] = x1 + ux * to;
+            dashes[k + 3] = y1 + uy * to;
+        }
+    }
+
+    private boolean onScreen(Viewport view, float x1, float y1, float x2, float y2) {
+        float reach = 8 * density;
+        return !(Math.max(x1, x2) < -reach || Math.max(y1, y2) < -reach
+                || Math.min(x1, x2) > view.viewWidth() + reach
+                || Math.min(y1, y2) > view.viewHeight() + reach);
     }
 
     private void drawScores(Painter painter, BoardData board, Viewport view, float size) {

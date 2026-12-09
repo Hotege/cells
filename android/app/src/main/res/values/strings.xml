@@ -4,7 +4,7 @@
 
     <string name="new_game">New game</string>
     <string name="board">Board</string>
-    <string name="computer">Computer</string>
+    <string name="computer">Opponent</string>
     <string name="more">More</string>
     <string name="apply">Apply</string>
     <string name="board_description">Game board. Tap an edge to connect it.</string>
@@ -64,14 +64,17 @@
     <string name="error_dense">Too many cells for a phone; use a larger radius or a smaller board.</string>
     <string name="error_board">No playable board can be built from these values.</string>
 
-    <string name="computer_title">Computer opponent</string>
-    <string name="computer_plays_1">Computer plays player 1 (moves first)</string>
-    <string name="computer_plays_2">Computer plays player 2</string>
-    <string name="level_title">Level</string>
+    <string name="computer_title">Opponent</string>
+    <string name="mode_title">Game mode</string>
+    <string name="mode_human_first">Against the computer: you move first</string>
+    <string name="mode_computer_first">Against the computer: it moves first</string>
+    <string name="mode_two_players">Two players: take turns on this device</string>
+    <string name="mode_watch">Computer against computer (watch)</string>
+    <string name="level_title">Computer level</string>
     <string name="level_random">Random moves</string>
     <string name="level_greedy">Greedy rule</string>
     <string name="level_search">Monte Carlo search</string>
-    <string name="think_title">Longest thinking time per move (search only)</string>
+    <string name="think_title">Longest computer thinking time per move (search only)</string>
     <string name="seconds">%1$s s</string>
 
     <string name="reset_view">Show whole board</string>

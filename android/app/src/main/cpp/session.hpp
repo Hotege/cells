@@ -38,7 +38,8 @@ public:
 
     bool computersTurn() const { return opponent_.toMove(game_); }
     bool thinking() const { return opponent_.thinking(); }
-    const std::vector<int>& recentEdges() const { return opponent_.recentEdges(); }
+    // The edge connected last, by either player; -1 before the first move.
+    int lastEdge() const { return history_.empty() ? -1 : history_.back(); }
 
     void configure(const app::Opponent::Settings& settings) { opponent_.configure(settings); }
     void resume() { opponent_.resume(game_); }

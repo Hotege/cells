@@ -44,7 +44,7 @@ public final class GameSession implements AutoCloseable {
     public GameState state() {
         long h = handle();
         return new GameState(Native.state(h), Native.edgeConnected(h), Native.cellOwners(h),
-                Native.recentEdges(h));
+                Native.lastEdge(h));
     }
 
     /** All edges connected so far, in order. */

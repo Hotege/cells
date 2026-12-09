@@ -4,8 +4,12 @@ package io.github.hotege.cells.engine;
 public final class TestStates {
     private TestStates() {}
 
-    public static GameState of(byte[] edgeConnected, byte[] cellOwners, int... recentEdges) {
+    public static GameState of(byte[] edgeConnected, byte[] cellOwners) {
+        return of(edgeConnected, cellOwners, -1);
+    }
+
+    public static GameState of(byte[] edgeConnected, byte[] cellOwners, int lastEdge) {
         return new GameState(new int[] {1, 0, 0, edgeConnected.length, 0, 0, -1, 0, 0},
-                edgeConnected, cellOwners, recentEdges);
+                edgeConnected, cellOwners, lastEdge);
     }
 }

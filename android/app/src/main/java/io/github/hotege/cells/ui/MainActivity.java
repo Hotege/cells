@@ -12,8 +12,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
@@ -316,13 +316,13 @@ public final class MainActivity extends Activity
     private void editComputer() {
         View form = getLayoutInflater().inflate(R.layout.dialog_computer, null);
         OpponentSettings current = controller.opponent();
-        CheckBox seat1 = form.findViewById(R.id.seat1);
-        CheckBox seat2 = form.findViewById(R.id.seat2);
+        RadioGroup mode = form.findViewById(R.id.mode);
         RadioGroup level = form.findViewById(R.id.level);
         RadioGroup think = form.findViewById(R.id.think);
+        int[] modeButtons = {R.id.mode_human_first, R.id.mode_computer_first,
+                R.id.mode_two_players, R.id.mode_watch};
         int[] levelButtons = {R.id.level_random, R.id.level_greedy, R.id.level_search};
-        seat1.setChecked(current.seat1);
-        seat2.setChecked(current.seat2);
+        mode.check(modeButtons[current.mode()]);
         level.check(levelButtons[current.level]);
         double[] choices = OpponentSettings.thinkChoices();
         int closest = 0;
@@ -335,6 +335,18 @@ public final class MainActivity extends Activity
             }
         }
         think.check(THINK_BUTTONS[closest]);
+        // The level and the thinking time only matter when the computer plays.
+        View[] computerOnly = {form.findViewById(R.id.level_title), level,
+                form.findViewById(R.id.think_title), think};
+        Runnable showComputerSettings = () -> {
+            boolean computerPlays =
+                    mode.getCheckedRadioButtonId() != R.id.mode_two_players;
+            for (View view : computerOnly) {
+                setEnabledDeep(view, computerPlays);
+            }
+        };
+        mode.setOnCheckedChangeListener((group, id) -> showComputerSettings.run());
+        showComputerSettings.run();
 
         showPausing(new AlertDialog.Builder(this)
                 .setTitle(R.string.computer_title)
@@ -352,11 +364,29 @@ public final class MainActivity extends Activity
                             seconds = choices[i];
                         }
                     }
-                    controller.setOpponent(new OpponentSettings(seat1.isChecked(),
-                            seat2.isChecked(), chosenLevel, seconds));
+                    int chosenMode = current.mode();
+                    for (int i = 0; i < modeButtons.length; i++) {
+                        if (mode.getCheckedRadioButtonId() == modeButtons[i]) {
+                            chosenMode = i;
+                        }
+                    }
+                    controller.setOpponent(
+                            OpponentSettings.of(chosenMode, chosenLevel, seconds));
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .create());
+    }
+
+    /** Enables or disables a view and what is inside it, greying it out when off. */
+    private static void setEnabledDeep(View view, boolean enabled) {
+        view.setEnabled(enabled);
+        view.setAlpha(enabled ? 1f : 0.4f);
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                group.getChildAt(i).setEnabled(enabled);
+            }
+        }
     }
 
     private void showMore(View anchor) {

@@ -4,7 +4,7 @@
 
     <string name="new_game">新局</string>
     <string name="board">棋盘</string>
-    <string name="computer">电脑</string>
+    <string name="computer">对手</string>
     <string name="more">更多</string>
     <string name="apply">应用</string>
     <string name="board_description">棋盘。点一条边把它连上。</string>
@@ -62,14 +62,17 @@
     <string name="error_dense">格子太多，手机吃不消；请加大半径或缩小棋盘。</string>
     <string name="error_board">这组参数生成不出可玩的棋盘。</string>
 
-    <string name="computer_title">电脑对手</string>
-    <string name="computer_plays_1">电脑执玩家 1（先手）</string>
-    <string name="computer_plays_2">电脑执玩家 2</string>
-    <string name="level_title">难度</string>
+    <string name="computer_title">对手</string>
+    <string name="mode_title">对局方式</string>
+    <string name="mode_human_first">人机对弈：你先手，电脑后手</string>
+    <string name="mode_computer_first">人机对弈：电脑先手，你后手</string>
+    <string name="mode_two_players">双人对弈：两个人在这台设备上轮流点</string>
+    <string name="mode_watch">电脑对电脑（观战）</string>
+    <string name="level_title">电脑难度</string>
     <string name="level_random">随机走子</string>
     <string name="level_greedy">贪心规则</string>
     <string name="level_search">蒙特卡洛搜索</string>
-    <string name="think_title">每步最长思考时间（仅搜索）</string>
+    <string name="think_title">电脑每步最长思考时间（仅搜索）</string>
     <string name="seconds">%1$s 秒</string>
 
     <string name="reset_view">显示整个棋盘</string>

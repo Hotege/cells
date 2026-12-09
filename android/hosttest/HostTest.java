@@ -242,10 +242,12 @@ public class HostTest {
                         }
                         byComputer++;
                         check(c.lastMove().byComputer && c.lastMove().player == seat, "its seat");
-                        check(c.state().recentEdges.length == c.lastMove().turnEdges, "recent");
+                        check(c.state().lastEdge == c.lastMove().edgeId, "last edge is the move");
                         rollouts += c.lastMove().rollouts;
                     } else {
-                        check(c.play(firstOpen(c.state())), "user moves");
+                        int edge = firstOpen(c.state());
+                        check(c.play(edge), "user moves");
+                        check(c.state().lastEdge == edge, "last edge is the user's move");
                         byUser++;
                     }
                 }
@@ -270,6 +272,36 @@ public class HostTest {
                 check(loop.runUntil(() -> c.state().over, 30_000), "computer plays itself");
                 checkFinished(c.board(), c.state(), "self play");
             }
+        }
+    }
+
+    private static void twoPlayers() {
+        Loop loop = new Loop();
+        OpponentSettings humans = new OpponentSettings(false, false, OpponentSettings.SEARCH, 30);
+        try (GameController c = new GameController(loop, 2, 0, humans)) {
+            c.setListener(new Recorder());
+            c.newGame(SMALL, 55);
+            c.setForeground(true);
+            check(!c.state().thinking && !c.state().computersTurn, "nobody thinks");
+            int[] played = new int[2];
+            int moves = 0;
+            while (!c.state().over) {
+                int mover = c.state().currentPlayer;
+                int edge = firstOpen(c.state());
+                check(c.play(edge), "player " + mover + " moves");
+                check(!c.state().thinking && !c.state().computersTurn, "nobody thinks");
+                check(!c.lastMove().byComputer && c.lastMove().player == mover, "move of " + mover);
+                check(c.state().lastEdge == edge, "last edge is the move");
+                check(c.state().over || c.state().currentPlayer
+                        == (c.lastMove().extraTurn ? mover : 3 - mover), "turn passes on");
+                played[mover - 1]++;
+                moves++;
+            }
+            check(played[0] > 0 && played[1] > 0, "both players moved");
+            check(moves == c.board().edgeCount() && c.movesMade() == moves, "every edge played");
+            checkFinished(c.board(), c.state(), "two players");
+            loop.runFor(100);
+            check(!c.state().thinking, "still nobody thinks");
         }
     }
 
@@ -443,6 +475,8 @@ public class HostTest {
         moves();
         System.out.println("against the computer");
         againstTheComputer();
+        System.out.println("two players");
+        twoPlayers();
         System.out.println("saving");
         saving();
         System.out.println("pausing");

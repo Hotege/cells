@@ -308,11 +308,8 @@ CELLS_JNI(jbyteArray, cellOwners)(JNIEnv* env, jclass, jlong handle) {
     });
 }
 
-CELLS_JNI(jintArray, recentEdges)(JNIEnv* env, jclass, jlong handle) {
-    return guarded(env, [&] {
-        const std::vector<int>& edges = session(handle).recentEdges();
-        return toJava(env, std::vector<jint>(edges.begin(), edges.end()));
-    });
+CELLS_JNI(jint, lastEdge)(JNIEnv* env, jclass, jlong handle) {
+    return guarded(env, [&] { return static_cast<jint>(session(handle).lastEdge()); });
 }
 
 CELLS_JNI(jintArray, history)(JNIEnv* env, jclass, jlong handle) {

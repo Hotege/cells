@@ -11,21 +11,48 @@
         android:paddingTop="8dp"
         android:paddingEnd="24dp">
 
-        <CheckBox
-            android:id="@+id/seat1"
+        <TextView
+            style="@style/Muted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="40dp"
-            android:text="@string/computer_plays_1" />
+            android:text="@string/mode_title" />
 
-        <CheckBox
-            android:id="@+id/seat2"
+        <RadioGroup
+            android:id="@+id/mode"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="40dp"
-            android:text="@string/computer_plays_2" />
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/mode_human_first"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/mode_human_first" />
+
+            <RadioButton
+                android:id="@+id/mode_computer_first"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/mode_computer_first" />
+
+            <RadioButton
+                android:id="@+id/mode_two_players"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/mode_two_players" />
+
+            <RadioButton
+                android:id="@+id/mode_watch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="40dp"
+                android:text="@string/mode_watch" />
+        </RadioGroup>
 
         <TextView
+            android:id="@+id/level_title"
             style="@style/Muted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -60,6 +87,7 @@
         </RadioGroup>
 
         <TextView
+            android:id="@+id/think_title"
             style="@style/Muted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

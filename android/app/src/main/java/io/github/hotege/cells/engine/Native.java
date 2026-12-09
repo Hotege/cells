@@ -33,7 +33,7 @@ final class Native {
 
     static native byte[] cellOwners(long handle);
 
-    static native int[] recentEdges(long handle);
+    static native int lastEdge(long handle);
 
     static native int[] history(long handle);
 
