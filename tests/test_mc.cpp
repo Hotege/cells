@@ -312,14 +312,92 @@ bool sameState(const cells::Game& game, const mc::PlayoutState& state) {
     return !state.tracksEdgeSets() || edgeSetsConsistent(state);
 }
 
+// Plays both policies on `board` with the optimised state and with cells::Game
+// side by side; the two must agree after every move.
+void comparePlayouts(const cells::Board& board, std::uint64_t seed) {
+    const mc::RandomPolicy random;
+    const mc::GreedyPolicy greedy;
+    const mc::Topology topology(board);
+    for (const mc::Policy* policy :
+         {static_cast<const mc::Policy*>(&random), static_cast<const mc::Policy*>(&greedy)}) {
+        cells::Game game(board);
+        mc::PlayoutState state(topology);
+        mc::Rng rng(seed);
+        bool same = sameState(game, state);
+        int moves = 0;
+        std::unique_ptr<mc::PlayoutState> forked;
+        while (same && !state.isOver()) {
+            if (moves == static_cast<int>(board.edges.size()) / 2) {
+                forked = std::make_unique<mc::PlayoutState>(topology, game);
+                same = sameState(game, *forked);
+            }
+            const int edge = policy->choose(state, rng);
+            const int before = game.score(game.currentPlayer());
+            const int player = game.currentPlayer();
+            const cells::MoveResult result = game.play(edge);
+            const int gained = state.play(edge);
+            if (forked) {
+                forked->play(edge);
+                same = same && sameState(game, *forked);
+            }
+            same = same && result.status == cells::MoveStatus::Ok &&
+                   gained == game.score(player) - before && sameState(game, state);
+            ++moves;
+        }
+        check(same, "Playout state tracks cells::Game move by move");
+        check(state.score(1) + state.score(2) <= topology.totalScore(),
+              "Awarded points never exceed the board total");
+        const mc::PlayoutState finished(topology, game);
+        check(sameState(game, finished), "A finished game can be imported");
+    }
+}
+
+void testPlayoutWithDeadCells() {
+    // Cells without a playable edge start closed and are worth nothing: no move
+    // ever touches them, and the playout must still agree with cells::Game.
+    struct Shape {
+        double width, height, radius;
+        std::uint64_t seed;
+    };
+    int deadCells = 0;
+    for (const Shape& shape : {Shape{700, 1000, 100, 1}, Shape{700, 1000, 100, 34},
+                               Shape{700, 1000, 100, 177198}, Shape{700, 1000, 48, 61},
+                               Shape{60, 600, 50, 1}, Shape{60, 600, 50, 2}}) {
+        cells::BoardOptions options;
+        options.width = shape.width;
+        options.height = shape.height;
+        options.minDistance = shape.radius;
+        options.minEdgeFraction = 0.35;
+        options.seed = shape.seed;
+        const cells::Board board = cells::buildBoard(options);
+        int boardTotal = 0;
+        for (const cells::Cell& cell : board.cells) {
+            deadCells += cell.edgeIds.empty() ? 1 : 0;
+            boardTotal += cell.score;
+        }
+        const mc::Topology topology(board);
+        check(topology.totalScore() == boardTotal, "The topology counts the cell scores");
+        comparePlayouts(board, shape.seed);
+
+        // Played to the end, everything that can be won is won.
+        mc::PlayoutState state(topology);
+        mc::Rng rng(shape.seed);
+        const mc::RandomPolicy random;
+        while (!state.isOver()) {
+            state.play(random.choose(state, rng));
+        }
+        check(state.score(1) + state.score(2) == topology.totalScore(),
+              "A finished playout awards every point that exists");
+    }
+    check(deadCells > 0, "The boards really contained dead cells");
+}
+
 void testPlayoutMatchesGame() {
     struct Shape {
         double width, height, radius;
     };
     const Shape shapes[] = {{1000, 700, 48}, {760, 520, 50}, {2448, 107, 96}, {300, 200, 70},
                             {100, 80, 1000}};
-    const mc::RandomPolicy random;
-    const mc::GreedyPolicy greedy;
     for (const Shape& shape : shapes) {
         for (std::uint64_t seed : {1ULL, 7ULL, 2024ULL}) {
             cells::BoardOptions options;
@@ -328,39 +406,7 @@ void testPlayoutMatchesGame() {
             options.minDistance = shape.radius;
             options.seed = seed;
             const cells::Board board = cells::buildBoard(options);
-            const mc::Topology topology(board);
-            for (const mc::Policy* policy :
-                 {static_cast<const mc::Policy*>(&random), static_cast<const mc::Policy*>(&greedy)}) {
-                cells::Game game(board);
-                mc::PlayoutState state(topology);
-                mc::Rng rng(seed);
-                bool same = sameState(game, state);
-                int moves = 0;
-                std::unique_ptr<mc::PlayoutState> forked;
-                while (same && !state.isOver()) {
-                    if (moves == static_cast<int>(board.edges.size()) / 2) {
-                        forked = std::make_unique<mc::PlayoutState>(topology, game);
-                        same = sameState(game, *forked);
-                    }
-                    const int edge = policy->choose(state, rng);
-                    const int before = game.score(game.currentPlayer());
-                    const int player = game.currentPlayer();
-                    const cells::MoveResult result = game.play(edge);
-                    const int gained = state.play(edge);
-                    if (forked) {
-                        forked->play(edge);
-                        same = same && sameState(game, *forked);
-                    }
-                    same = same && result.status == cells::MoveStatus::Ok &&
-                           gained == game.score(player) - before && sameState(game, state);
-                    ++moves;
-                }
-                check(same, "Playout state tracks cells::Game move by move");
-                check(state.score(1) + state.score(2) <= topology.totalScore(),
-                      "Awarded points never exceed the board total");
-                const mc::PlayoutState finished(topology, game);
-                check(sameState(game, finished), "A finished game can be imported");
-            }
+            comparePlayouts(board, seed);
         }
     }
 
@@ -955,6 +1001,7 @@ int main() {
         testStatistics();
         testEngine();
         testPlayoutMatchesGame();
+        testPlayoutWithDeadCells();
         testEdgeSets();
         testAgainstExactSolution();
         testPolicies();

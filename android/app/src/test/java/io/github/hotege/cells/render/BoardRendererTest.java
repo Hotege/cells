@@ -48,20 +48,39 @@ public class BoardRendererTest {
     }
 
     // Two square cells side by side with the edge between them, plus a very short edge.
-    private static BoardData board() {
+    private static BoardData board(int... scores) {
         return new BoardData(200, 100, 60, 2, 0,
                 new float[] {100, 0, 100, 100, 10, 10, 11, 10},
                 new float[] {0, 0, 100, 0, 100, 100, 0, 100, 100, 0, 200, 0, 200, 100, 100, 100},
-                new int[] {0, 4, 8}, new float[] {50, 50, 150, 50}, new int[] {7, 3},
+                new int[] {0, 4, 8}, new float[] {50, 50, 150, 50}, scores,
                 new float[0]);
     }
 
     private static Recorder draw(GameState state, float width, float height, int highlight) {
+        return draw(board(7, 3), state, width, height, highlight);
+    }
+
+    private static Recorder draw(BoardData board, GameState state, float width, float height,
+                                 int highlight) {
         Viewport view = new Viewport();
         view.setSizes(width, height, 200, 100, 0, 10);
         Recorder recorder = new Recorder();
-        new BoardRenderer(1).draw(recorder, board(), state, view, highlight);
+        new BoardRenderer(1).draw(recorder, board, state, view, highlight);
         return recorder;
+    }
+
+    @Test
+    public void aDeadCellIsGreyAndShowsNoScore() {
+        // Cell 0 has no playable edge and is worth nothing; cell 1 is still open.
+        Recorder r = draw(board(0, 3), TestStates.of(new byte[2], new byte[2]), 400, 200, -1);
+        assertEquals(List.of(BoardRenderer.FILL_DEAD, BoardRenderer.FILL_OPEN), r.fills);
+        assertEquals(List.of("3"), r.texts);
+    }
+
+    @Test
+    public void anOwnedCellKeepsItsOwnersColour() {
+        Recorder r = draw(board(0, 3), TestStates.of(new byte[2], new byte[] {0, 2}), 400, 200, -1);
+        assertEquals(List.of(BoardRenderer.FILL_DEAD, BoardRenderer.FILL_PLAYER2), r.fills);
     }
 
     @Test

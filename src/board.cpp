@@ -290,31 +290,45 @@ void finishCellEdges(Board& board, const std::vector<std::vector<int>>& edgeTags
     }
 }
 
-// Near-collinear site triples produce sliver Voronoi edges that are a fraction
-// of a pixel long. A human can neither see nor aim at them, yet the rules
-// required them to be connected, so the cell they belong to could look fully
-// enclosed and still never be scored. Such edges are collapsed into walls:
-// both incident cells keep the boundary segment (drawn by their polygon) but no
-// longer need it to be connected. A cell always keeps at least one playable
-// edge, otherwise it would be closed before the first move and score for
-// nobody.
+// Some playable edges must not be played: they are marked as connected from
+// the start and become walls. Both incident cells keep the boundary segment
+// (drawn by their polygon) but no longer need it to be connected.
+//
+// 1. Near-collinear site triples produce sliver Voronoi edges that are a
+//    fraction of a pixel long. A human can neither see nor aim at them, yet the
+//    rules required them to be connected, so the cell they belong to could look
+//    fully enclosed and still never be scored.
+// 2. A cell with a single playable edge left is closed by one move, which would
+//    hand its score to the first player before the game has really started. This
+//    happens mostly in the corners, where two walls are already there and the
+//    slivers of rule 1 leave one edge. That last edge is marked as connected
+//    too. The cell is then enclosed by walls alone, closed from the start, and
+//    worth nothing to either player.
+//
+// Marking an edge takes one playable edge away from both of its cells, so rule 2
+// can apply to the cell on the other side, and so on; the marking goes on until
+// no cell has exactly one playable edge. The result does not depend on the order
+// (a cell that has lost an edge never gets it back), and a cell with a single
+// playable edge never survives. The one exception is a board that has only one
+// playable edge left in total: that edge is kept, otherwise there would be no
+// game at all.
 void collapseDegenerateEdges(Board& board) {
     const double minimum = minimumPlayableEdgeLength(board.options);
-    std::vector<double> lengths(board.edges.size(), 0.0);
+    const std::size_t edgeCount = board.edges.size();
+    std::vector<double> lengths(edgeCount, 0.0);
     std::vector<int> order;
-    order.reserve(board.edges.size());
-    bool anyCandidate = false;
+    order.reserve(edgeCount);
     for (const Edge& edge : board.edges) {
         const double length = distance(edge.a, edge.b);
         lengths[static_cast<std::size_t>(edge.id)] = length;
-        order.push_back(edge.id);
-        anyCandidate = anyCandidate || length < minimum;
-    }
-    if (!anyCandidate) {
-        return;
+        if (length < minimum) {
+            order.push_back(edge.id);
+        }
     }
     std::sort(order.begin(), order.end(), [&](int a, int b) {
-        return lengths[static_cast<std::size_t>(a)] < lengths[static_cast<std::size_t>(b)];
+        const double la = lengths[static_cast<std::size_t>(a)];
+        const double lb = lengths[static_cast<std::size_t>(b)];
+        return la != lb ? la < lb : a < b;
     });
 
     std::vector<int> playableCount(board.cells.size(), 0);
@@ -323,21 +337,53 @@ void collapseDegenerateEdges(Board& board) {
             static_cast<int>(cell.edgeIds.size());
     }
 
-    std::vector<char> collapsed(board.edges.size(), 0);
-    for (int edgeId : order) {
-        if (lengths[static_cast<std::size_t>(edgeId)] >= minimum) {
-            break;
-        }
+    std::vector<char> collapsed(edgeCount, 0);
+    std::size_t playable = edgeCount;
+    auto collapse = [&](int edgeId) {
         const Edge& edge = board.edges[static_cast<std::size_t>(edgeId)];
-        const std::size_t cellA = static_cast<std::size_t>(edge.cellA);
-        const std::size_t cellB = static_cast<std::size_t>(edge.cellB);
-        if (playableCount[cellA] <= 1 || playableCount[cellB] <= 1) {
-            continue;
-        }
         collapsed[static_cast<std::size_t>(edgeId)] = 1;
         board.collapsedSegments.push_back(Segment{edge.a, edge.b});
-        --playableCount[cellA];
-        --playableCount[cellB];
+        --playableCount[static_cast<std::size_t>(edge.cellA)];
+        --playableCount[static_cast<std::size_t>(edge.cellB)];
+        --playable;
+    };
+
+    // Rule 1, shortest first.
+    for (int edgeId : order) {
+        if (playable <= 1) {
+            break;
+        }
+        collapse(edgeId);
+    }
+
+    // Rule 2, repeated for every cell that is left with a single edge.
+    std::vector<int> pending;
+    for (const Cell& cell : board.cells) {
+        if (playableCount[static_cast<std::size_t>(cell.id)] == 1) {
+            pending.push_back(cell.id);
+        }
+    }
+    for (std::size_t next = 0; next < pending.size() && playable > 1; ++next) {
+        const Cell& cell = board.cells[static_cast<std::size_t>(pending[next])];
+        if (playableCount[static_cast<std::size_t>(cell.id)] != 1) {
+            continue;
+        }
+        for (int edgeId : cell.edgeIds) {
+            if (collapsed[static_cast<std::size_t>(edgeId)] != 0) {
+                continue;
+            }
+            const Edge& edge = board.edges[static_cast<std::size_t>(edgeId)];
+            const int other = edge.cellA == cell.id ? edge.cellB : edge.cellA;
+            collapse(edgeId);
+            if (playableCount[static_cast<std::size_t>(other)] == 1) {
+                pending.push_back(other);
+            }
+            break;
+        }
+    }
+
+    if (board.collapsedSegments.empty()) {
+        return;
     }
 
     // Compact the edge array and remap ids referenced by cells.
@@ -511,7 +557,10 @@ Board buildBoard(const BoardOptions& options, BoardStats* statsOut) {
     std::mt19937_64 scoreRandom(options.seed ^ 0xd1b54a32d192ed03ULL);
     std::uniform_int_distribution<int> scoreDistribution(1, options.maxScore);
     for (Cell& cell : board.cells) {
-        cell.score = scoreDistribution(scoreRandom);
+        const int score = scoreDistribution(scoreRandom); // drawn for every cell, used or not
+        // A cell without a playable edge is closed from the start and nobody
+        // can claim it.
+        cell.score = cell.edgeIds.empty() ? 0 : score;
     }
 
     board.stats = {};

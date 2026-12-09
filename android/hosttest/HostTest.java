@@ -137,7 +137,8 @@ public class HostTest {
                 check(inside, "polygons inside the board");
                 boolean scores = true;
                 for (int score : b.cellScores) {
-                    scores &= score >= 1 && score <= params.maxScore;
+                    // 0 is a dead cell: closed from the start, nobody can claim it.
+                    scores &= score >= 0 && score <= params.maxScore;
                 }
                 check(scores, "score range");
                 try (GameSession twin = GameSession.open(params, 12345, 2, NOTHING);

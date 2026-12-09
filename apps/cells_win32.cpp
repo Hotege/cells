@@ -790,6 +790,8 @@ void paintBoard(App& app, HDC dc) {
             fill = color(0xfbe1dc);
         } else if (owner == 2) {
             fill = color(0xdce8ff);
+        } else if (cell.edgeIds.empty()) {
+            fill = color(0xe2e6eb); // closed from the start, nobody can claim it
         }
         HBRUSH brush = CreateSolidBrush(fill);
         HGDIOBJ oldBrush = SelectObject(dc, brush);
@@ -848,6 +850,9 @@ void paintBoard(App& app, HDC dc) {
     DeleteObject(borderPen);
 
     for (const cells::Cell& cell : board.cells) {
+        if (cell.edgeIds.empty()) {
+            continue; // a dead cell is worth nothing, so it shows no score
+        }
         const cells::Vec2 center = cells::polygonCentroid(cell.polygon);
         const POINT p = app.gdiPoint(center);
         const int margin = app.px(20);
