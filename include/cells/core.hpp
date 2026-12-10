@@ -84,14 +84,19 @@ struct Cell {
     std::vector<int> polygonEdgeIds;
     int borderEdgeCount = 0;    // polygon edges lying on the rectangle border
     int collapsedEdgeCount = 0; // Voronoi edges collapsed to walls
-    // Random value in [1, maxScore], or 0 for a cell without any playable edge:
-    // it is closed from the start, nobody can claim it, and renderers should
-    // show it as a dead cell. See minimumPlayableEdgeLength().
+    // Random value in [1, maxScore], or 0 for a dead cell (see dead()).
     int score = 0;
 
     // True when every polygon edge is either a wall, collapsed, or connected.
     // `connected` is indexed by edge id and is false for invalid ids.
     bool isEnclosed(const std::vector<unsigned char>& connected) const;
+
+    // A dead cell has no playable edge: the walls and the edges marked as
+    // connected when the board was built (see minimumPlayableEdgeLength()) already
+    // enclose it. It is closed from the start, nobody can claim it, and its score
+    // is 0. Every user interface asks this instead of working it out for itself,
+    // and shows such a cell as dead (grey, no score).
+    bool dead() const { return edgeIds.empty(); }
 };
 
 // A playable Voronoi edge shared by exactly two cells.

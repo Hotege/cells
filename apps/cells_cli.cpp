@@ -223,7 +223,7 @@ void printCells(const cells::Game& game, int onlyCell) {
         }
         std::cout << "  cell " << cell.id << "  score " << cell.score << "  edges "
                   << cell.edgeIds.size() << "  walls " << cell.borderEdgeCount;
-        if (cell.edgeIds.empty()) {
+        if (cell.dead()) {
             std::cout << "  DEAD (closed from the start, nobody can claim it)";
         } else if (game.cellClosed(cell.id)) {
             std::cout << "  CLOSED by P" << game.cellOwner(cell.id);
