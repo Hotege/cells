@@ -46,8 +46,8 @@ Topology::Topology(const Board& board) {
         }
         cellScores_.push_back(cell.score);
         cellDegrees_.push_back(static_cast<int>(needed.size()));
-        totalScore_ += cell.score;
     }
+    totalScore_ = board.totalScore();
     for (int count : incidences) {
         if (count != 2) {
             throw std::invalid_argument("topology: every edge must be listed by both incident cells");
