@@ -6,14 +6,13 @@ import io.github.hotege.cells.engine.GameState;
 /**
  * Draws a position: connected edges are solid and all alike, open edges are
  * dashed, only the cell fill says who owns a cell, and the edge connected last
- * stands out. A cell worth 0 points has no playable edge: it is grey and shows no
- * score.
+ * stands out. A dead cell (see {@link BoardData#isDead}) is grey and shows no score.
  */
 public final class BoardRenderer {
     static final int FILL_OPEN = 0xfff8fafc;
     static final int FILL_PLAYER1 = 0xfffbe1dc;
     static final int FILL_PLAYER2 = 0xffdce8ff;
-    /** A cell worth 0 points: closed from the start, nobody can claim it. */
+    /** A dead cell: closed from the start, nobody can claim it. */
     static final int FILL_DEAD = 0xffe2e6eb;
     static final int OPEN_EDGE = 0xff96a3b2;
     static final int CONNECTED_EDGE = 0xff40566e;
@@ -107,7 +106,7 @@ public final class BoardRenderer {
             int owner = state.cellOwners[cell];
             painter.fillPolygon(polygon, count,
                     owner == 1 ? FILL_PLAYER1 : owner == 2 ? FILL_PLAYER2
-                            : board.cellScores[cell] == 0 ? FILL_DEAD : FILL_OPEN);
+                            : board.isDead(cell) ? FILL_DEAD : FILL_OPEN);
         }
     }
 
@@ -178,7 +177,7 @@ public final class BoardRenderer {
         float top = view.screenY(0) + margin;
         float bottom = view.screenY(board.height) - margin;
         for (int cell = 0; cell < board.cellCount(); cell++) {
-            if (board.cellScores[cell] == 0) {
+            if (board.isDead(cell)) {
                 continue; // a dead cell shows no score
             }
             float x = Math.max(left, Math.min(right, view.screenX(board.cellLabels[2 * cell])));

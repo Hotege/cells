@@ -259,6 +259,17 @@ CELLS_JNI(jintArray, cellScores)(JNIEnv* env, jclass, jlong handle) {
     });
 }
 
+// Per cell: 1 for a dead cell (Cell::dead()), else 0.
+CELLS_JNI(jbyteArray, cellDead)(JNIEnv* env, jclass, jlong handle) {
+    return guarded(env, [&] {
+        std::vector<jbyte> out;
+        for (const cells::Cell& cell : session(handle).game().board().cells) {
+            out.push_back(cell.dead() ? 1 : 0);
+        }
+        return toJava(env, out);
+    });
+}
+
 // Collapsed degenerate edges, per segment: ax, ay, bx, by.
 CELLS_JNI(jfloatArray, walls)(JNIEnv* env, jclass, jlong handle) {
     return guarded(env, [&] {

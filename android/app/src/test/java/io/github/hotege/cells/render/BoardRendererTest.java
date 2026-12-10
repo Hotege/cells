@@ -49,10 +49,14 @@ public class BoardRendererTest {
 
     // Two square cells side by side with the edge between them, plus a very short edge.
     private static BoardData board(int... scores) {
+        byte[] dead = new byte[scores.length];
+        for (int i = 0; i < scores.length; i++) {
+            dead[i] = (byte) (scores[i] == 0 ? 1 : 0); // the library says which cells are dead
+        }
         return new BoardData(200, 100, 60, 2, 0,
                 new float[] {100, 0, 100, 100, 10, 10, 11, 10},
                 new float[] {0, 0, 100, 0, 100, 100, 0, 100, 100, 0, 200, 0, 200, 100, 100, 100},
-                new int[] {0, 4, 8}, new float[] {50, 50, 150, 50}, scores,
+                new int[] {0, 4, 8}, new float[] {50, 50, 150, 50}, scores, dead,
                 new float[0]);
     }
 

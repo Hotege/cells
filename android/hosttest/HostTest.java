@@ -141,6 +141,11 @@ public class HostTest {
                     scores &= score >= 0 && score <= params.maxScore;
                 }
                 check(scores, "score range");
+                boolean deadFlags = b.cellDead.length == b.cellCount();
+                for (int cell = 0; cell < b.cellCount() && deadFlags; cell++) {
+                    deadFlags &= b.isDead(cell) == (b.cellScores[cell] == 0);
+                }
+                check(deadFlags, "the library's dead flag matches a score of 0");
                 try (GameSession twin = GameSession.open(params, 12345, 2, NOTHING);
                      GameSession other = GameSession.open(params, 54321, 3, NOTHING)) {
                     check(Arrays.equals(b.edges, twin.board().edges)

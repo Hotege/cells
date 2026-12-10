@@ -25,6 +25,8 @@ final class Native {
 
     static native int[] cellScores(long handle);
 
+    static native byte[] cellDead(long handle);
+
     static native float[] walls(long handle);
 
     static native int[] state(long handle);

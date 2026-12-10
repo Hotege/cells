@@ -14,7 +14,7 @@ public final class GameSession implements AutoCloseable {
         board = new BoardData((float) info[0], (float) info[1], (float) params.radius,
                 (int) info[2], (int) info[3], Native.edges(handle), Native.polygonPoints(handle),
                 Native.cellOffsets(handle), Native.cellLabels(handle), Native.cellScores(handle),
-                Native.walls(handle));
+                Native.cellDead(handle), Native.walls(handle));
     }
 
     /**
