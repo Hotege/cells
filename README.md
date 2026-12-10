@@ -236,7 +236,7 @@ ctest --test-dir build --output-on-failure
 
 **修复**（"折叠"= 当作墙，不是"默认被某个玩家连上"）：
 
-1. 构建棋盘时把短于 `minimumPlayableEdgeLength()`（= `minEdgeFraction · r`，默认 `0.12 · r` = 5.76 世界单位，约 3～4 屏幕像素；触屏的 Android 版用 `0.35`）的边**折叠成墙**（`collapseDegenerateEdges`）。它们不再属于可连接边集合（不在 `Board::edges`、不在 `Cell::edgeIds`、不属于任何玩家），但仍然保留在格子轮廓里，并通过 `Board::collapsedSegments` 交给 UI，按"已连接边"的样式绘制。（这一版曾保证每个格子至少保留一条可连接边；后来发现这会让角上的格子只差一步就能被先手拿走，见下一节，该保证已被取代。）
+1. 构建棋盘时把短于 `minimumPlayableEdgeLength()`（= `minEdgeFraction · r`，默认 `0.12 · r` = 5.76 世界单位，约 3～4 屏幕像素）的边**折叠成墙**（`collapseDegenerateEdges`）。它们不再属于可连接边集合（不在 `Board::edges`、不在 `Cell::edgeIds`、不属于任何玩家），但仍然保留在格子轮廓里，并通过 `Board::collapsedSegments` 交给 UI，按"已连接边"的样式绘制。（阈值是库的选项 `BoardOptions::minEdgeFraction`（范围 0～1，越界由 `validateBoardOptions` 拒绝），所有平台共用同一份实现，只有传入的值不同：手指操作的界面点不中太短的边，需要比鼠标界面更大的值，例如 `0.35`（Android 版用的就是它）。这一版曾保证每个格子至少保留一条可连接边；后来发现这会让角上的格子只差一步就能被先手拿走，见下一节，该保证已被取代。）
 2. 闭合判定改为**沿格子多边形逐边检查**（`Cell::polygonEdgeIds` + `Game::cellEnclosed`），与屏幕上看到的围合完全一致，不再依赖任何计数器。
 3. 游戏只在"所有可连接边都连上"时结束，此时每个格子必然已闭合、每份分数必然被领取一次。
 4. UI 侧对短于 10 px 的边额外画一个方形标记（SVG 与 Win32 同步），任何仍存在的短边都能看见、能点中。
@@ -256,7 +256,7 @@ ctest --test-dir build --output-on-failure
 - 死格的分数拿不到，所以一局的总分比以前少；每块棋盘平均约 0.05（桌面默认）～0.23（Android）个死格。
 - 旧存档按种子重放，棋盘变了就对不上指纹，只是不再恢复。
 
-**回归测试**：`testNoCellClosesOnTheFirstMove`（默认与触屏两种阈值、多种尺寸各 200 个种子，并逐条边验证第一步不会围合任何格子）、`testSingleEdgeCascadeAndSides`（边上与连锁的种子）、`testNarrowAndTinyBoards`、`testPlayoutWithDeadCells`（模拟层与规则一致）；这些测试在旧代码上全部失败。
+**回归测试**：`testNoCellClosesOnTheFirstMove`（默认与 `0.35` 两种阈值、多种尺寸各 200 个种子，并逐条边验证第一步不会围合任何格子）、`testNarrowAndTinyBoards`（连锁与极端棋盘）；这些测试在旧代码上都会失败。另有 `testSingleEdgeCascadeAndSides`（阈值 `0.35` 下边上单边格子与连锁的固定种子）和 `testMinEdgeFraction`（阈值选项本身：默认值、越大折叠越多、保留下来的边都不短于阈值）；`testPlayoutWithDeadCells`（模拟层在含死格的棋盘上与规则一致，含 `0.35` 阈值的手机棋盘）。
 
 ## 第三方
 
