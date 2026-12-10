@@ -199,6 +199,9 @@ inline std::string render(const Game& game, const std::string& title = "Cells") 
         << "\" height=\"664\" rx=\"18\" fill=\"#ffffff\" filter=\"url(#shadow)\"/>\n";
     out << "<text x=\"" << number(panelX + 24) << "\" y=\"160\" font-family=\"Segoe UI,Arial,sans-serif\" "
            "font-size=\"13\" font-weight=\"700\" letter-spacing=\"2\" fill=\"#7a8898\">MATCH</text>\n";
+    out << "<text x=\"" << number(panelX + 280) << "\" y=\"160\" text-anchor=\"end\" "
+           "font-family=\"Segoe UI,Arial,sans-serif\" font-size=\"13\" fill=\"#334155\">"
+           "Total points " << board.totalScore() << "</text>\n";
 
     auto playerCard = [&](int player, double y, const std::string& name, const std::string& color) {
         out << "<rect x=\"" << number(panelX + 24) << "\" y=\"" << number(y)
