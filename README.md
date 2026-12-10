@@ -196,6 +196,7 @@ if (result.status == cells::MoveStatus::Ok) {
 - `Cell::polygonEdgeIds` 与 `polygon` 一一对应：可连接边给出边 id，墙与折叠边为 `-1`；`Cell::isEnclosed()` 用它能精确判定格子是否围成。
 - `Cell::edgeIds` 只包含可连接边，且每条可连接边不短于 `minimumPlayableEdgeLength()`；每条 `Edge` 连接两个不同格子。
 - 任何格子的可连接边数不是 0 就是至少 2（整块棋盘只剩一条可连接边时除外），所以没有哪个格子能被第一步围合。可连接边数为 0 的死格开局即闭合、没有归属、`Cell::score` 为 0。是否为死格只由库回答（`Cell::dead()`），各界面不自己推断，只负责画成灰色、不显示分数。
+- `Board::totalScore()` 返回本局可争夺的总分（所有格子分数之和，死格为 0）；终局时双方得分之和等于它。各界面显示的"总分"都调用它。
 - `Game` 拒绝越界边、重复连接和游戏结束后的操作，失败操作不改变状态。
 - `Game::availableEdges()` 可直接用于提示或 AI。
 - 所有几何与规则代码不依赖 Win32 或任何窗口系统。

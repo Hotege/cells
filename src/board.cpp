@@ -424,6 +424,14 @@ void collapseDegenerateEdges(Board& board) {
 
 } // namespace
 
+int Board::totalScore() const {
+    int total = 0;
+    for (const Cell& item : cells) {
+        total += item.score;
+    }
+    return total;
+}
+
 std::string validateBoardOptions(const BoardOptions& options) {
     if (!std::isfinite(options.width) || !std::isfinite(options.height) ||
         options.width <= 0.0 || options.height <= 0.0) {

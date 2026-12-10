@@ -278,6 +278,7 @@ void testGame(std::uint64_t seed) {
         }
     }
     check(game.score(1) + game.score(2) == totalCellScore, "All cell scores were awarded exactly once");
+    check(game.board().totalScore() == totalCellScore, "Board::totalScore sums every cell score");
     check(game.winner() == 0 || game.winner() == 1 || game.winner() == 2, "Winner is valid");
     const cells::MoveResult afterGame = game.play(0);
     check(afterGame.status == cells::MoveStatus::GameOver, "Moves after game over are rejected");
@@ -617,6 +618,7 @@ void testNarrowAndTinyBoards() {
                     check(game.cellClosed(cell.id), "Every cell is closed at the end");
                 }
                 check(game.score(1) + game.score(2) == total, "Every point is awarded once");
+                check(board.totalScore() == total, "Dead cells add nothing to the total score");
             }
         }
     }

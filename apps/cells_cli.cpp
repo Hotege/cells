@@ -181,6 +181,7 @@ void printState(const cells::Game& game) {
               << " (removed " << board.stats.removedTriangles << ")"
               << " collapsed slivers=" << board.stats.collapsedEdges << "\n";
     std::cout << "score  P1 " << game.score(1) << "  :  " << game.score(2) << " P2"
+              << "   total " << board.totalScore()
               << "   closed " << game.closedCellCount() << "/" << board.stats.cells
               << "   remaining edges " << game.remainingEdges() << "\n";
     if (game.isOver()) {

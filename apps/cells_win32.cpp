@@ -951,6 +951,9 @@ void paintPanel(App& app, HDC dc) {
 
     drawText(dc, L"MATCH", RECT{left, y, right, y + app.px(20)}, app.fontHeading,
              color(0x7a8898), DT_LEFT | DT_SINGLELINE);
+    drawText(dc, L"Total points " + std::to_wstring(board.totalScore()),
+             RECT{left, y, right, y + app.px(20)}, app.fontBody, color(0x334155),
+             DT_RIGHT | DT_SINGLELINE);
     y += app.px(28);
 
     auto playerCard = [&](int player, int top, const std::wstring& name, COLORREF accent) {
