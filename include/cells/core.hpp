@@ -54,6 +54,11 @@ struct BoardOptions {
     int attempts = 30;           // k: candidates per active point
     int maxScore = 9;            // n: scores are uniform integers in [1, n]
     std::uint64_t seed = 0x9e3779b97f4a7c15ULL;
+    // Voronoi edges shorter than minEdgeFraction * r are collapsed into walls,
+    // and so is the last playable edge of any cell that would otherwise be closed
+    // by a single move; see minimumPlayableEdgeLength(). A UI driven by a finger
+    // needs a larger value than one driven by a mouse.
+    double minEdgeFraction = 0.12;
 };
 
 // One triangle of the CDT Delaunay triangulation.

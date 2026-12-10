@@ -366,128 +366,6 @@ void testCornerCellClosure() {
     check(wrapperCells > 0, "Corner cells bounded by two wall chains were exercised");
 }
 
-// True when two cells share a polygon edge (the same two end points).
-bool sharePolygonEdge(const cells::Cell& a, const cells::Cell& b, double* lengthOut) {
-    for (std::size_t i = 0; i < a.polygon.size(); ++i) {
-        const cells::Vec2& p = a.polygon[i];
-        const cells::Vec2& q = a.polygon[(i + 1) % a.polygon.size()];
-        for (std::size_t j = 0; j < b.polygon.size(); ++j) {
-            const cells::Vec2& r = b.polygon[j];
-            const cells::Vec2& t = b.polygon[(j + 1) % b.polygon.size()];
-            if ((cells::distance(p, r) < 1e-6 && cells::distance(q, t) < 1e-6) ||
-                (cells::distance(p, t) < 1e-6 && cells::distance(q, r) < 1e-6)) {
-                *lengthOut = cells::distance(p, q);
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-void testNoCellClosesOnTheFirstMove() {
-    // Regression for the reported bug: a corner cell with a single playable
-    // edge was a free score for the first player. Such an edge is now marked as
-    // connected from the start, like a sliver, which leaves a dead cell.
-    struct Config { double width, height, radius; };
-    int deadCells = 0;
-    for (const Config& config : {Config{1000.0, 700.0, 48.0}, Config{700.0, 1000.0, 70.0},
-                                 Config{1000.0, 700.0, 100.0}, Config{300.0, 300.0, 100.0}}) {
-        cells::BoardOptions options;
-        options.width = config.width;
-        options.height = config.height;
-        options.minDistance = config.radius;
-        for (std::uint64_t seed = 1; seed <= 200; ++seed) {
-            options.seed = seed;
-            const cells::Board board = cells::buildBoard(options);
-            const cells::Game start(board);
-            for (const cells::Cell& cell : board.cells) {
-                check(cell.edgeIds.size() != 1 || board.edges.size() == 1,
-                      "No cell has a single playable edge");
-                // Dead cells are closed from the start, belong to nobody and score 0;
-                // every other cell is open.
-                check(start.cellClosed(cell.id) == cell.dead(), "Only a dead cell starts closed");
-                check(start.cellOwner(cell.id) == 0, "Nobody owns a cell before the first move");
-                check(cell.dead() == cell.edgeIds.empty(), "A dead cell has no playable edge");
-                check((cell.score == 0) == cell.dead(), "Dead cells, and only they, score 0");
-                deadCells += cell.dead() ? 1 : 0;
-            }
-            for (const cells::Edge& edge : board.edges) {
-                check(cells::distance(edge.a, edge.b) >=
-                          cells::minimumPlayableEdgeLength(options) - 1e-9,
-                      "Every playable edge is still long enough");
-            }
-            if (seed <= 12) {
-                // The property that matters: no first move closes a cell.
-                for (const cells::Edge& edge : board.edges) {
-                    cells::Game game(board);
-                    check(game.play(edge.id).closedCells.empty(), "No first move closes a cell");
-                }
-            }
-        }
-    }
-    check(deadCells > 0, "The regression boards really contained dead cells");
-}
-
-void testNarrowAndTinyBoards() {
-    // Marking the last edge of a cell takes an edge away from the cell on the
-    // other side, which can then be left with a single edge and is marked as
-    // well. On a narrow strip every cell has two neighbours, so this runs through
-    // whole chains of cells. Whatever is left must still be a playable game: some
-    // edge remains, no cell can be closed by one move, and every point is
-    // awarded once.
-    struct Config { double width, height, radius; };
-    int chains = 0;
-    int longJoins = 0;
-    for (const Config& config : {Config{60.0, 600.0, 50.0}, Config{90.0, 90.0, 40.0},
-                                 Config{250.0, 180.0, 80.0}, Config{120.0, 400.0, 60.0}}) {
-        cells::BoardOptions options;
-        options.width = config.width;
-        options.height = config.height;
-        options.minDistance = config.radius;
-        for (std::uint64_t seed = 1; seed <= 80; ++seed) {
-            options.seed = seed;
-            const cells::Board board = cells::buildBoard(options);
-            if (board.cells.size() >= 2) {
-                check(!board.edges.empty(), "A board with several cells keeps a playable edge");
-            }
-            std::vector<const cells::Cell*> dead;
-            for (const cells::Cell& cell : board.cells) {
-                check(cell.edgeIds.size() != 1 || board.edges.size() == 1,
-                      "No cell has a single playable edge unless it is the only edge left");
-                if (cell.dead()) {
-                    dead.push_back(&cell);
-                }
-            }
-            chains += dead.size() >= 3 ? 1 : 0;
-            // Two dead neighbours that were joined by a long edge, not a sliver, were
-            // closed one after the other: the second only lost its edge to the first.
-            for (std::size_t a = 0; a < dead.size(); ++a) {
-                for (std::size_t b = a + 1; b < dead.size(); ++b) {
-                    double length = 0.0;
-                    if (sharePolygonEdge(*dead[a], *dead[b], &length) &&
-                        length > 2.0 * cells::minimumPlayableEdgeLength(options)) {
-                        ++longJoins;
-                    }
-                }
-            }
-
-            cells::Game game(board);
-            for (const cells::Edge& edge : board.edges) {
-                (void)game.play(edge.id);
-            }
-            check(game.isOver(), "The game ends when the last edge is connected");
-            int total = 0;
-            for (const cells::Cell& cell : board.cells) {
-                total += cell.score;
-                check(game.cellClosed(cell.id), "Every cell is closed at the end");
-            }
-            check(game.score(1) + game.score(2) == total, "Every point is awarded once");
-        }
-    }
-    check(chains > 0, "Chains of dead cells were exercised");
-    check(longJoins > 0, "The marking continued from one dead cell to its neighbour");
-}
-
 void testSliverEdgesCannotBlockScoring() {
     // Regression for the reported bug: near-collinear sites produce Voronoi
     // edges a fraction of a pixel long. A cell bounded by such a sliver looked
@@ -565,6 +443,223 @@ void testSliverEdgesCannotBlockScoring() {
           "The regression boards really contained degenerate sliver edges");
 }
 
+// True when two cells share a polygon edge (the same two end points).
+bool sharePolygonEdge(const cells::Cell& a, const cells::Cell& b, double* lengthOut) {
+    for (std::size_t i = 0; i < a.polygon.size(); ++i) {
+        const cells::Vec2& p = a.polygon[i];
+        const cells::Vec2& q = a.polygon[(i + 1) % a.polygon.size()];
+        for (std::size_t j = 0; j < b.polygon.size(); ++j) {
+            const cells::Vec2& r = b.polygon[j];
+            const cells::Vec2& t = b.polygon[(j + 1) % b.polygon.size()];
+            if ((cells::distance(p, r) < 1e-6 && cells::distance(q, t) < 1e-6) ||
+                (cells::distance(p, t) < 1e-6 && cells::distance(q, r) < 1e-6)) {
+                *lengthOut = cells::distance(p, q);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void testNoCellClosesOnTheFirstMove() {
+    // Regression for the reported bug: a corner cell with a single playable
+    // edge was a free score for the first player. Such an edge is now marked as
+    // connected from the start, like a sliver, which leaves a dead cell.
+    struct Config { double width, height, radius, fraction; };
+    int deadCells = 0;
+    for (const Config& config : {Config{1000.0, 700.0, 48.0, 0.12},
+                                 Config{700.0, 1000.0, 70.0, 0.12},
+                                 Config{1000.0, 700.0, 100.0, 0.12},
+                                 Config{300.0, 300.0, 100.0, 0.12},
+                                 Config{700.0, 1000.0, 100.0, 0.35},
+                                 Config{700.0, 1000.0, 70.0, 0.35},
+                                 Config{700.0, 1000.0, 48.0, 0.35}}) {
+        cells::BoardOptions options;
+        options.width = config.width;
+        options.height = config.height;
+        options.minDistance = config.radius;
+        options.minEdgeFraction = config.fraction;
+        for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+            options.seed = seed;
+            const cells::Board board = cells::buildBoard(options);
+            const cells::Game start(board);
+            for (const cells::Cell& cell : board.cells) {
+                check(cell.edgeIds.size() != 1 || board.edges.size() == 1,
+                      "No cell has a single playable edge");
+                // Dead cells are closed from the start, belong to nobody and score 0;
+                // every other cell is open.
+                check(start.cellClosed(cell.id) == cell.dead(), "Only a dead cell starts closed");
+                check(start.cellOwner(cell.id) == 0, "Nobody owns a cell before the first move");
+                check(cell.dead() == cell.edgeIds.empty(), "A dead cell has no playable edge");
+                check((cell.score == 0) == cell.dead(), "Dead cells, and only they, score 0");
+                deadCells += cell.dead() ? 1 : 0;
+            }
+            for (const cells::Edge& edge : board.edges) {
+                check(cells::distance(edge.a, edge.b) >=
+                          cells::minimumPlayableEdgeLength(options) - 1e-9,
+                      "Every playable edge is still long enough");
+            }
+            if (seed <= 12) {
+                // The property that matters: no first move closes a cell.
+                for (const cells::Edge& edge : board.edges) {
+                    cells::Game game(board);
+                    check(game.play(edge.id).closedCells.empty(), "No first move closes a cell");
+                }
+            }
+        }
+    }
+    check(deadCells > 0, "The regression boards really contained dead cells");
+}
+
+void testSingleEdgeCascadeAndSides() {
+    // Marking the last edge of a cell can leave the cell on the other side with
+    // a single edge, which is then marked as well. Seed 177198 is one such board:
+    // a corner cell is closed, and the side cell next to it, which had only two
+    // playable edges, follows. The shared edge is far longer than any sliver.
+    cells::BoardOptions options;
+    options.width = 700.0;
+    options.height = 1000.0;
+    options.minDistance = 100.0;
+    options.minEdgeFraction = 0.35;
+    options.seed = 177198;
+    {
+        const cells::Board board = cells::buildBoard(options);
+        std::vector<const cells::Cell*> dead;
+        for (const cells::Cell& cell : board.cells) {
+            if (cell.dead()) {
+                dead.push_back(&cell);
+            }
+        }
+        check(dead.size() == 2, "The cascade closes both cells");
+        if (dead.size() == 2) {
+            double length = 0.0;
+            check(sharePolygonEdge(*dead[0], *dead[1], &length),
+                  "The two dead cells are neighbours");
+            check(length > 2.0 * cells::minimumPlayableEdgeLength(options),
+                  "They were joined by a long edge, not a sliver");
+            check(dead[0]->borderEdgeCount + dead[1]->borderEdgeCount == 3,
+                  "One is a corner cell, the other lies against one wall");
+        }
+    }
+
+    // The same bug away from the corners: a site hugging a wall gives a thin cell
+    // whose four short diagonal edges are all just under the collapse threshold,
+    // so it keeps one playable edge. These seeds were found by searching several
+    // hundred thousand boards; each contains such a side cell.
+    struct Case { double radius; std::uint64_t seed; };
+    for (const Case& c : {Case{100.0, 193229ULL}, Case{100.0, 277458ULL},
+                          Case{70.0, 75245ULL}, Case{48.0, 25541ULL}}) {
+        options.minDistance = c.radius;
+        options.seed = c.seed;
+        const cells::Board board = cells::buildBoard(options);
+        bool deadSideCell = false;
+        for (const cells::Cell& cell : board.cells) {
+            check(cell.edgeIds.size() != 1, "No side cell has a single playable edge");
+            deadSideCell = deadSideCell || (cell.dead() && cell.borderEdgeCount == 1);
+        }
+        check(deadSideCell, "The regression seed really contained a single-edge side cell");
+    }
+}
+
+void testNarrowAndTinyBoards() {
+    // Marking the last edge of a cell takes an edge away from the cell on the
+    // other side, which can then be left with a single edge and is marked as
+    // well. On a narrow strip every cell has two neighbours, so this runs through
+    // whole chains of cells. Whatever is left must still be a playable game: some
+    // edge remains, no cell can be closed by one move, and every point is
+    // awarded once.
+    struct Config { double width, height, radius; };
+    int chains = 0;
+    int longJoins = 0;
+    for (const double fraction : {0.12, 0.35}) {
+        for (const Config& config : {Config{60.0, 600.0, 50.0}, Config{90.0, 90.0, 40.0},
+                                     Config{250.0, 180.0, 80.0}, Config{120.0, 400.0, 60.0}}) {
+            cells::BoardOptions options;
+            options.width = config.width;
+            options.height = config.height;
+            options.minDistance = config.radius;
+            options.minEdgeFraction = fraction;
+            for (std::uint64_t seed = 1; seed <= 80; ++seed) {
+                options.seed = seed;
+                const cells::Board board = cells::buildBoard(options);
+                if (board.cells.size() >= 2) {
+                    check(!board.edges.empty(), "A board with several cells keeps a playable edge");
+                }
+                std::vector<const cells::Cell*> dead;
+                for (const cells::Cell& cell : board.cells) {
+                    check(cell.edgeIds.size() != 1 || board.edges.size() == 1,
+                          "No cell has a single playable edge unless it is the only edge left");
+                    if (cell.dead()) {
+                        dead.push_back(&cell);
+                    }
+                }
+                chains += dead.size() >= 3 ? 1 : 0;
+                // Two dead neighbours that were joined by a long edge, not a sliver, were
+                // closed one after the other: the second only lost its edge to the first.
+                for (std::size_t a = 0; a < dead.size(); ++a) {
+                    for (std::size_t b = a + 1; b < dead.size(); ++b) {
+                        double length = 0.0;
+                        if (sharePolygonEdge(*dead[a], *dead[b], &length) &&
+                            length > 2.0 * cells::minimumPlayableEdgeLength(options)) {
+                            ++longJoins;
+                        }
+                    }
+                }
+
+                cells::Game game(board);
+                for (const cells::Edge& edge : board.edges) {
+                    (void)game.play(edge.id);
+                }
+                check(game.isOver(), "The game ends when the last edge is connected");
+                int total = 0;
+                for (const cells::Cell& cell : board.cells) {
+                    total += cell.score;
+                    check(game.cellClosed(cell.id), "Every cell is closed at the end");
+                }
+                check(game.score(1) + game.score(2) == total, "Every point is awarded once");
+            }
+        }
+    }
+    check(chains > 0, "Chains of dead cells were exercised");
+    check(longJoins > 0, "The marking continued from one dead cell to its neighbour");
+}
+
+void testMinEdgeFraction() {
+    cells::BoardOptions options;
+    options.width = 700.0;
+    options.height = 1000.0;
+    options.minDistance = 48.0;
+    checkNear(cells::minimumPlayableEdgeLength(options), 0.12 * 48.0, 1e-12,
+              "The default minimum edge length is 12% of the radius");
+
+    // A larger fraction collapses more short edges, and every edge that stays
+    // playable is at least that long.
+    cells::BoardOptions coarse = options;
+    coarse.minEdgeFraction = 0.35;
+    checkNear(cells::minimumPlayableEdgeLength(coarse), 0.35 * 48.0, 1e-12,
+              "The minimum edge length follows the option");
+    for (std::uint64_t seed : {1ULL, 7ULL, 31ULL, 2024ULL}) {
+        options.seed = seed;
+        coarse.seed = seed;
+        const cells::Board fine = cells::buildBoard(options);
+        const cells::Board board = cells::buildBoard(coarse);
+        check(board.stats.collapsedEdges > fine.stats.collapsedEdges,
+              "A larger minimum edge fraction collapses more edges");
+        check(board.edges.size() < fine.edges.size(),
+              "A larger minimum edge fraction leaves fewer playable edges");
+        check(board.cells.size() == fine.cells.size(), "The cells themselves do not change");
+        for (const cells::Edge& edge : board.edges) {
+            check(cells::distance(edge.a, edge.b) >=
+                      cells::minimumPlayableEdgeLength(coarse) - 1e-9,
+                  "Every playable edge is at least the requested length");
+        }
+        for (const cells::Cell& cell : board.cells) {
+            check(cell.edgeIds.size() != 1 || board.edges.size() == 1,
+                  "No cell is left with a single playable edge");
+        }
+    }
+}
+
 void testEnclosedCellsAlwaysScore() {
     // Ground truth: a cell is scored exactly when every playable polygon edge
     // is connected; walls and collapsed slivers never need a move. Verified by
@@ -622,6 +717,15 @@ void testValidateBoardOptions() {
     bad = options;
     bad.minDistance = 0.0;
     check(rejected(bad), "Zero radius is rejected");
+    bad = options;
+    bad.minEdgeFraction = -0.1;
+    check(rejected(bad), "A negative minimum edge fraction is rejected");
+    bad = options;
+    bad.minEdgeFraction = 1.5;
+    check(rejected(bad), "A minimum edge fraction above 1 is rejected");
+    bad = options;
+    bad.minEdgeFraction = std::numeric_limits<double>::quiet_NaN();
+    check(rejected(bad), "A NaN minimum edge fraction is rejected");
     bad = options;
     bad.attempts = 0;
     check(rejected(bad), "Zero candidates is rejected");
@@ -725,8 +829,10 @@ int main() {
         testBoard(7450415430882926426ULL, 1933.0, 1205.0, 73.0, 9);
         testCornerCellClosure();
         testNoCellClosesOnTheFirstMove();
+        testSingleEdgeCascadeAndSides();
         testNarrowAndTinyBoards();
         testSliverEdgesCannotBlockScoring();
+        testMinEdgeFraction();
         testEnclosedCellsAlwaysScore();
         for (std::uint64_t seed : {1ULL, 7ULL, 2024ULL}) {
             testGame(seed);
