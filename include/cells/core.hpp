@@ -143,6 +143,11 @@ struct Board {
     // Convenience accessors; they check bounds and return null when invalid.
     const Cell* cell(int id) const;
     const Edge* edge(int id) const;
+
+    // Sum of all cell scores, i.e. every point that can be won on this board
+    // (dead cells score 0). At the end of a game the two players' scores add up
+    // to this. Every user interface asks this instead of adding the cells up.
+    int totalScore() const;
 };
 
 // Returns an empty string when the options can be used, otherwise a short
