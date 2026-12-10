@@ -53,7 +53,11 @@ public class BoardRendererTest {
         for (int i = 0; i < scores.length; i++) {
             dead[i] = (byte) (scores[i] == 0 ? 1 : 0); // the library says which cells are dead
         }
-        return new BoardData(200, 100, 60, 2, 0,
+        int total = 0;
+        for (int score : scores) {
+            total += score;
+        }
+        return new BoardData(200, 100, 60, 2, 0, total,
                 new float[] {100, 0, 100, 100, 10, 10, 11, 10},
                 new float[] {0, 0, 100, 0, 100, 100, 0, 100, 100, 0, 200, 0, 200, 100, 100, 100},
                 new int[] {0, 4, 8}, new float[] {50, 50, 150, 50}, scores, dead,

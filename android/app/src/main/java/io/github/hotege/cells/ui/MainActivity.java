@@ -182,8 +182,8 @@ public final class MainActivity extends Activity
         boardView.setKeepScreenOn(state.thinking);
         progress.setMax(board.edgeCount());
         progress.setProgress(controller.movesMade());
-        info.setText(getString(R.string.info_line, state.remainingEdges, state.closedCells,
-                board.cellCount()));
+        info.setText(getString(R.string.info_line, board.totalScore(), state.remainingEdges,
+                state.closedCells, board.cellCount()));
         status.setText(Messages.status(getResources(), controller, boardView.pendingEdge() >= 0));
         renderPlayer(1, state);
         renderPlayer(2, state);

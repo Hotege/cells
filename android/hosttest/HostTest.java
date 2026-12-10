@@ -141,6 +141,8 @@ public class HostTest {
                     scores &= score >= 0 && score <= params.maxScore;
                 }
                 check(scores, "score range");
+                check(b.totalScore() == Arrays.stream(b.cellScores).sum(),
+                        "the library's total score");
                 boolean deadFlags = b.cellDead.length == b.cellCount();
                 for (int cell = 0; cell < b.cellCount() && deadFlags; cell++) {
                     deadFlags &= b.isDead(cell) == (b.cellScores[cell] == 0);

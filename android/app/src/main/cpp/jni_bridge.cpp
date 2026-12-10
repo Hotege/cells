@@ -190,14 +190,15 @@ CELLS_JNI(void, destroy)(JNIEnv* env, jclass, jlong handle) {
     });
 }
 
-// width, height, Poisson sites, removed triangles
+// width, height, Poisson sites, removed triangles, total score (Board::totalScore())
 CELLS_JNI(jdoubleArray, boardInfo)(JNIEnv* env, jclass, jlong handle) {
     return guarded(env, [&] {
         const cells::Board& board = session(handle).game().board();
         return toJava(env, std::vector<jdouble>{
                                board.bounds.width, board.bounds.height,
                                static_cast<jdouble>(board.stats.points),
-                               static_cast<jdouble>(board.stats.removedTriangles)});
+                               static_cast<jdouble>(board.stats.removedTriangles),
+                               static_cast<jdouble>(board.totalScore())});
     });
 }
 

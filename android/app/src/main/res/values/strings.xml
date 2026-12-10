@@ -18,7 +18,7 @@
     <string name="activity_thinking">thinking…</string>
     <string name="activity_waiting">waiting</string>
     <string name="activity_winner">winner</string>
-    <string name="info_line">%1$d edges open · %2$d of %3$d cells closed</string>
+    <string name="info_line">Total %1$d · %2$d edges open · %3$d of %4$d cells closed</string>
 
     <string name="status_start">Tap an open edge. Close a cell to score and move again.</string>
     <string name="status_confirm">Tap the orange edge again to connect it.</string>

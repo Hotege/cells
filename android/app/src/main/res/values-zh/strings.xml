@@ -18,7 +18,7 @@
     <string name="activity_thinking">思考中…</string>
     <string name="activity_waiting">等待中</string>
     <string name="activity_winner">获胜</string>
-    <string name="info_line">剩余 %1$d 条边 · 已围成 %2$d / %3$d 格</string>
+    <string name="info_line">总分 %1$d · 剩余 %2$d 条边 · 已围成 %3$d / %4$d 格</string>
 
     <string name="status_start">点一条未连接的边。围成格子即得分，并继续行动。</string>
     <string name="status_confirm">再点一次橙色的边即可连接。</string>

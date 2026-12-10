@@ -6,6 +6,7 @@ public final class BoardData {
     public final float height;
     public final int sites;
     public final int removedTriangles;
+    private final int totalScore;
     /** Per edge: ax, ay, bx, by. The index of an edge is its id. */
     public final float[] edges;
     /** x, y of every cell polygon vertex, cell after cell. */
@@ -23,13 +24,14 @@ public final class BoardData {
     public final float radius;
 
     public BoardData(float width, float height, float radius, int sites, int removedTriangles,
-                     float[] edges, float[] polygonPoints, int[] cellOffsets, float[] cellLabels,
+                     int totalScore, float[] edges, float[] polygonPoints, int[] cellOffsets, float[] cellLabels,
                      int[] cellScores, byte[] cellDead, float[] walls) {
         this.width = width;
         this.height = height;
         this.radius = radius;
         this.sites = sites;
         this.removedTriangles = removedTriangles;
+        this.totalScore = totalScore;
         this.edges = edges;
         this.polygonPoints = polygonPoints;
         this.cellOffsets = cellOffsets;
@@ -52,11 +54,8 @@ public final class BoardData {
         return cellScores.length;
     }
 
+    /** Every point that can be won on this board, as counted by the library. */
     public int totalScore() {
-        int total = 0;
-        for (int score : cellScores) {
-            total += score;
-        }
-        return total;
+        return totalScore;
     }
 }
