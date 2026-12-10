@@ -356,24 +356,28 @@ void testPlayoutWithDeadCells() {
     // Cells without a playable edge start closed and are worth nothing: no move
     // ever touches them, and the playout must still agree with cells::Game.
     struct Shape {
-        double width, height, radius;
+        double width, height, radius, fraction;
         std::uint64_t seed;
     };
     int deadCells = 0;
-    // The first board is a default one with two dead corner cells; the others are
-    // narrow or tiny, where whole chains of cells are marked.
-    for (const Shape& shape : {Shape{1000, 700, 48, 9}, Shape{60, 600, 50, 1},
-                               Shape{60, 600, 50, 2}, Shape{90, 90, 40, 1},
-                               Shape{250, 180, 80, 3}}) {
+    // A default board with two dead corner cells, phone boards (the larger
+    // minimum edge) including one where the marking runs on to a neighbour, and
+    // narrow or tiny boards where whole chains of cells are marked.
+    for (const Shape& shape : {Shape{1000, 700, 48, 0.12, 9}, Shape{700, 1000, 100, 0.35, 1},
+                               Shape{700, 1000, 100, 0.35, 34}, Shape{700, 1000, 100, 0.35, 177198},
+                               Shape{700, 1000, 48, 0.35, 61}, Shape{60, 600, 50, 0.12, 1},
+                               Shape{60, 600, 50, 0.35, 2}, Shape{90, 90, 40, 0.12, 1},
+                               Shape{250, 180, 80, 0.12, 3}}) {
         cells::BoardOptions options;
         options.width = shape.width;
         options.height = shape.height;
         options.minDistance = shape.radius;
+        options.minEdgeFraction = shape.fraction;
         options.seed = shape.seed;
         const cells::Board board = cells::buildBoard(options);
         int boardTotal = 0;
         for (const cells::Cell& cell : board.cells) {
-            deadCells += cell.edgeIds.empty() ? 1 : 0;
+            deadCells += cell.dead() ? 1 : 0;
             boardTotal += cell.score;
         }
         const mc::Topology topology(board);
