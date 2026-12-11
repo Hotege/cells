@@ -21,12 +21,16 @@ apps/cells_cli.cpp          Interactive terminal front end
 apps/cells_snapshot.cpp     Windowless SVG snapshot tool
 apps/svg_export.hpp         Shared SVG renderer (not part of the core library)
 tests/test_core.cpp         Windowless tests (including narrow-board regression cases)
-third_party/CDT             Upstream CDT at commit 2a67cbd (MPL-2.0)
+third_party/CDT             Git submodule: upstream CDT at commit 2a67cbd (MPL-2.0)
 ```
 
 ## Building
 
-Requirements: CMake ≥ 3.20 and a C++17 compiler. CDT already ships with the repository, so no network access is needed.
+Requirements: CMake ≥ 3.20 and a C++17 compiler. CDT is a git submodule, so fetch it before building (this step needs network access):
+
+```bash
+git submodule update --init
+```
 
 Windows (MinGW + Ninja, or Visual Studio):
 
@@ -209,4 +213,4 @@ These slivers come from three nearly collinear sites (common with Poisson-disk s
 
 ## Third party
 
-The Delaunay triangulation uses [artem-ogre/CDT](https://github.com/artem-ogre/CDT) under its upstream MPL-2.0 license. The full source and license are in `third_party/CDT`.
+The Delaunay triangulation uses [artem-ogre/CDT](https://github.com/artem-ogre/CDT) under its upstream MPL-2.0 license. It is included as a git submodule; after fetching it, the full source and license are in `third_party/CDT`.
