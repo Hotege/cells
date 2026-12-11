@@ -1,129 +1,129 @@
-# Cells — 泊松盘 / Delaunay / Voronoi 连边占地游戏
+# Cells — a Poisson-disk / Delaunay / Voronoi edge-connecting territory game
 
-一个把几何生成与游戏规则彻底分离的 C++17 项目：
+A C++17 project that keeps geometry generation completely separate from the game rules:
 
-- **核心库**（`cells_core`）：泊松盘采样、基于 [CDT](https://github.com/artem-ogre/CDT) 的 Delaunay 三角剖分、外心过滤、带矩形边界的 Voronoi 图、双人游戏状态机。
-- **UI**：独立实现的 Win32 原生界面、终端界面，以及无窗口的 SVG 截图工具。UI 只通过 `include/cells/core.hpp` 与核心库交互。
+- **Core library** (`cells_core`): Poisson-disk sampling, Delaunay triangulation based on [CDT](https://github.com/artem-ogre/CDT), circumcenter filtering, a Voronoi diagram bounded by a rectangle, and a two-player game state machine.
+- **UI**: independently implemented native Win32 and terminal front ends, plus a windowless SVG snapshot tool. The UI talks to the core library only through `include/cells/core.hpp`.
 
-![对局后期](docs/board-late.png)
+![Late game](docs/board-late.png)
 
-*截图由无窗口的 `cells_snapshot` 工具生成：[初始局面](docs/board-initial.png) · [对局后期](docs/board-late.png) · [终局](docs/board-final.png)。*
+*Screenshots are produced by the windowless `cells_snapshot` tool: [initial position](docs/board-initial.png) · [late game](docs/board-late.png) · [final position](docs/board-final.png).*
 
-## 目录结构
+## Layout
 
 ```text
-include/cells/core.hpp      核心库公开 API
-src/poisson.cpp             Bridson 泊松盘采样
-src/board.cpp               CDT Delaunay + 外心过滤 + 裁剪 Voronoi + 随机分数
-src/game.cpp                双人连边/闭合格子/额外回合规则
-apps/cells_win32.cpp        Win32 图形界面（菜单栏、参数编辑、无窗口自检/预览）
-apps/cells_cli.cpp          交互式终端界面
-apps/cells_snapshot.cpp     无窗口 SVG 快照工具
-apps/svg_export.hpp         共享的 SVG 渲染器（不属于核心库）
-tests/test_core.cpp         无窗口测试（含窄长棋盘回归用例）
-third_party/CDT             上游 CDT 提交 2a67cbd（MPL-2.0）
+include/cells/core.hpp      Public API of the core library
+src/poisson.cpp             Bridson Poisson-disk sampling
+src/board.cpp               CDT Delaunay + circumcenter filter + clipped Voronoi + random scores
+src/game.cpp                Two-player rules: connecting edges, closing cells, extra turns
+apps/cells_win32.cpp        Win32 GUI (menu bar, parameter editing, windowless self-test/preview)
+apps/cells_cli.cpp          Interactive terminal front end
+apps/cells_snapshot.cpp     Windowless SVG snapshot tool
+apps/svg_export.hpp         Shared SVG renderer (not part of the core library)
+tests/test_core.cpp         Windowless tests (including narrow-board regression cases)
+third_party/CDT             Upstream CDT at commit 2a67cbd (MPL-2.0)
 ```
 
-## 构建
+## Building
 
-要求：CMake ≥ 3.20、支持 C++17 的编译器。CDT 已经随仓库提供，不需要联网。
+Requirements: CMake ≥ 3.20 and a C++17 compiler. CDT already ships with the repository, so no network access is needed.
 
-Windows（MinGW + Ninja 或 Visual Studio）：
+Windows (MinGW + Ninja, or Visual Studio):
 
 ```powershell
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-Linux / macOS（默认不构建 Win32 UI）：
+Linux / macOS (the Win32 UI is not built by default):
 
 ```bash
 cmake -S . -B build
 cmake --build build
 ```
 
-可关闭不需要的目标：
+Targets you do not need can be turned off:
 
 ```bash
 cmake -S . -B build -DCELLS_BUILD_WIN32_UI=OFF -DCELLS_BUILD_TOOLS=OFF
 ```
 
-## 运行
+## Running
 
-图形界面（Windows）：
+GUI (Windows):
 
 ```powershell
 .\build\cells_win32.exe --width 1000 --height 700 --radius 48 --attempts 30 --max-score 9
 ```
 
-操作：鼠标点击未连接的边；`R` / `F5` 新开一局；`S` 导出 `cells_ui_snapshot.svg`；`Esc` 退出。
+Controls: click an open edge to connect it; `R` / `F5` starts a new game; `S` exports `cells_ui_snapshot.svg`; `Esc` quits.
 
-## 在界面里调整参数
+## Changing parameters in the GUI
 
-窗口带菜单栏，`w`、`h`、`r`、`k`、`n` 都能在运行时改，不用重启：
+The window has a menu bar, and `w`, `h`, `r`, `k` and `n` can all be changed at run time without restarting:
 
-- **Parameters → Edit parameters…**（快捷键 `P`）：右侧面板切换成参数编辑。`Tab` / `↑` / `↓` 切换字段，直接键入数字，`Enter` 应用，`Esc` 取消；也可以点击字段和 Apply / Cancel 按钮。应用后立刻用同样的 seed 重建棋盘，方便对比不同参数的效果。
-- **Parameters → Reset to defaults**：恢复默认的 1000×700、r=48、k=30、n=9。
-- **Game → New board**（`R`）：保留当前参数，换一个随机 seed。
-- 输入会被校验：字段格式错误、`w`/`h` 超出 100–20000、`r` 超出 2–5000、`k` 超出 1–500、`n` 超出 1–999，或棋盘过密（采样网格过大）时，编辑面板会停在原地并用红字给出原因。
+- **Parameters → Edit parameters…** (shortcut `P`): the right-hand panel turns into a parameter editor. `Tab` / `↑` / `↓` move between fields, type digits directly, `Enter` applies, `Esc` cancels; you can also click the fields and the Apply / Cancel buttons. Applying immediately rebuilds the board with the same seed, which makes it easy to compare the effect of different parameters.
+- **Parameters → Reset to defaults**: restores the defaults of 1000×700, r=48, k=30, n=9.
+- **Game → New board** (`R`): keeps the current parameters and picks a new random seed.
+- Input is validated: if a field is malformed, `w`/`h` is outside 100–20000, `r` is outside 2–5000, `k` is outside 1–500, `n` is outside 1–999, or the board is too dense (the sampling grid is too large), the editor stays open and shows the reason in red.
 
-![参数面板](docs/ui-settings.png)
+![Parameter panel](docs/ui-settings.png)
 
-命令行参数仍然有效，只作为启动时的初值：
+Command-line arguments still work, but only as the initial values at startup.
 
-配色：已连接的边统一使用同一种中性色（不区分是谁连的）；格子的归属只由格子底色体现——浅红为玩家 1，浅蓝为玩家 2。
+Colors: all connected edges use the same neutral color (it does not show who connected them); cell ownership is shown only by the cell's fill color — light red for player 1, light blue for player 2.
 
-参数也可使用短别名：`--w`、`--h`、`--r`、`--k`、`--n`、`--s`。
+Parameters also have short aliases: `--w`, `--h`, `--r`, `--k`, `--n`, `--s`.
 
-终端界面：
+Terminal front end:
 
 ```powershell
 .\build\cells_cli.exe --seed 12345
 ```
 
-常用命令：`play <edge>`、`edges open`、`cells`、`auto [count]`、`svg out.svg`、`new [seed]`、`quit`。
+Common commands: `play <edge>`, `edges open`, `cells`, `auto [count]`, `svg out.svg`, `new [seed]`, `quit`.
 
-无窗口检查界面逻辑（不会创建窗口）：
+Checking the UI logic without a window (no window is created):
 
 ```powershell
-# 参数解析 / 校验 / 面板布局 / 应用参数的完整链路
+# The full chain: argument parsing / validation / panel layout / applying parameters
 .\build\cells_win32.exe --selftest
 
-# 把当前界面（含参数面板）画到位图，用于检查布局
+# Draw the current UI (including the parameter panel) to a bitmap to check the layout
 .\build\cells_win32.exe --seed 12345 --preview ui.bmp --settings
 ```
 
-无窗口自动跑完一局并导出 SVG：
+Play a whole game automatically without a window and export it as SVG:
 
 ```powershell
 .\build\cells_snapshot.exe --seed 12345 --moves 10000 --output board.svg
 ```
 
-## 游戏规则
+## Game rules
 
-1. 每个 Voronoi 格子生成时获得一个 `[1, n]` 的均匀随机分数；没有任何可连接边的"死格"（见下文几何流程第 5 步）分数为 0，开局即围合，不属于任何一方。
-2. 所有可连接的 Voronoi 内部边初始为未连接。
-3. 玩家 1 先手，双方轮流连接一条未连接边。
-4. 一条边连接后，检查它相邻的两个格子。若某个格子的**全部轮廓边**都已完成（可连接边已连接，墙与折叠的退化边天然算完成），该格子封闭，当前玩家获得它的分数。闭合格子是按格子多边形逐边判定的，和屏幕上看到的围合完全一致。
-5. 只要本回合至少封闭了一个格子，当前玩家继续行动一次；即使同时封闭多个格子，也只额外获得一次行动。
-6. 矩形边界是预先存在的墙，不是可连接边；边界格子由 Voronoi 内部边和矩形边共同围成。
-7. 所有可连接边都被连接后游戏结束（此时每个格子必然都已封闭；除死格外都已计分），总分高者获胜，同分平局。
+1. Each Voronoi cell gets a uniformly random score in `[1, n]` when it is generated. A "dead cell" with no playable edge (see step 5 of the geometry pipeline below) scores 0, is enclosed from the start and belongs to neither player.
+2. All playable interior Voronoi edges start out open (not connected).
+3. Player 1 moves first, and the players take turns connecting one open edge.
+4. After an edge is connected, the two cells next to it are checked. If **every outline edge** of a cell is complete (playable edges are connected; walls and collapsed degenerate edges always count as complete), the cell closes and the current player gets its score. Closure is decided edge by edge along the cell polygon, so it matches exactly the enclosure you see on screen.
+5. If at least one cell was closed during the move, the current player moves again; closing several cells at once still grants only one extra move.
+6. The rectangle's border is a pre-existing wall, not a playable edge; border cells are enclosed by interior Voronoi edges together with sides of the rectangle.
+7. The game ends once every playable edge is connected (at that point every cell is necessarily closed, and all except dead cells have been scored). The higher total wins; equal totals are a draw.
 
-## 几何流程
+## Geometry pipeline
 
-1. **泊松盘采样**：Bridson 算法，网格加速；任意两点距离不小于 `r`，每个活跃点尝试 `k` 个候选点。
-2. **Delaunay 三角剖分**：将采样点交给 CDT；调用 `eraseSuperTriangle()` 后得到点集的 Delaunay 三角剖分。
-3. **外心过滤**：计算每个三角形的外心与外接圆半径；保留外心位于矩形内的三角形。`Board::triangles` 中同时保留被删除的三角形及其 `kept` 标记，便于检查和可视化。
-4. **有界 Voronoi 图**：对每个站点，从矩形开始，依次用它与 Delaunay 邻居的垂直平分线做半平面裁剪，得到裁剪到矩形内的 Voronoi 格子。
-   - 这一步与“连接保留三角形的外心”等价：被删除三角形的外心在矩形外，裁剪后不会成为任何有界格子的顶点；矩形边界替代了无界射线。
-   - 裁剪过程中直接给每条新边打上“对偶站点”标签，边界边标记为墙；共享边不需要再用浮点坐标反推归属。
-   - 相邻格子共享的同一条内部边被归一化成一个 `Edge`，并被两个格子同时引用。
-5. **边的折叠（开局即标记为已连接）**：折叠成墙的边，两侧格子仍保留该段轮廓，**并按已连接边同样的样式绘制**，但不再需要连接它。有两条规则：
-   - 近共线的站点三连会产生长度不足一个像素的 Voronoi 细边。这种边在屏幕上既看不见也点不中，却仍然要求"连接"，于是格子看上去已经围成、却永远拿不到分。短于 `minimumPlayableEdgeLength()`（`BoardOptions::minEdgeFraction · r`，默认 `0.12 · r`）的边因此折叠成墙。
-   - 只剩一条可连接边的格子，一步就能围合，先手开局就能白拿。多见于角上：两条直角边本来就是墙，细边被折叠后只剩一条。这条边也折叠成墙，格子随之开局即围合，成为分数为 0 的死格。折叠会让对面的格子少一条边，若对面也因此只剩一条，就继续折叠，直到不再有只剩一条可连接边的格子。结果与处理顺序无关；唯一的例外是整块棋盘只剩一条可连接边时保留它，否则就没有游戏可玩。
-6. **随机分数**：使用与几何生成分离的确定性随机流为每个格子打分；死格的分数记为 0（随机数照常抽取，其他格子的分数不受影响）。
+1. **Poisson-disk sampling**: Bridson's algorithm, accelerated with a grid; any two points are at least `r` apart, and each active point tries `k` candidates.
+2. **Delaunay triangulation**: the samples are handed to CDT; calling `eraseSuperTriangle()` yields the Delaunay triangulation of the point set.
+3. **Circumcenter filtering**: the circumcenter and circumradius of every triangle are computed, and triangles whose circumcenter lies inside the rectangle are kept. `Board::triangles` also retains the removed triangles along with their `kept` flag, for inspection and visualization.
+4. **Bounded Voronoi diagram**: for each site, start from the rectangle and clip it by half-planes using the perpendicular bisectors with its Delaunay neighbors, giving the Voronoi cell clipped to the rectangle.
+   - This is equivalent to "connecting the circumcenters of the kept triangles": the circumcenter of a removed triangle lies outside the rectangle, so after clipping it is not a vertex of any bounded cell; the rectangle's border takes the place of the unbounded rays.
+   - During clipping, each new edge is tagged directly with its "dual site", and border edges are marked as walls, so shared edges do not need their ownership reconstructed from floating-point coordinates.
+   - The interior edge shared by two adjacent cells is normalized into a single `Edge` referenced by both cells.
+5. **Edge collapsing (marked as connected from the start)**: for an edge collapsed into a wall, the cells on both sides keep that part of their outline, **and it is drawn in the same style as a connected edge**, but it no longer has to be connected. There are two rules:
+   - Three nearly collinear sites produce Voronoi slivers shorter than one pixel. Such an edge can be neither seen nor clicked on screen, yet would still have to be "connected", so the cell would look enclosed but never score. Edges shorter than `minimumPlayableEdgeLength()` (`BoardOptions::minEdgeFraction · r`, default `0.12 · r`) are therefore collapsed into walls.
+   - A cell with only one playable edge left can be enclosed in a single move, a free capture for the first player. This mostly happens in corners: the two sides meeting at the corner are already walls, and once the slivers are collapsed only one edge remains. That edge is collapsed into a wall too, so the cell is enclosed from the start and becomes a dead cell with score 0. Collapsing it takes an edge away from the cell on the other side; if that leaves it with only one, collapsing continues until no cell has just one playable edge. The result does not depend on processing order. The only exception: when the whole board has just one playable edge left, it is kept, otherwise there would be no game to play.
+6. **Random scores**: each cell is scored from a deterministic random stream separate from geometry generation; dead cells are recorded as 0 (the random number is still drawn, so other cells' scores are unaffected).
 
-## 核心库 API
+## Core library API
 
 ```cpp
 #include "cells/core.hpp"
@@ -145,68 +145,68 @@ if (result.status == cells::MoveStatus::Ok) {
 }
 ```
 
-关键保证：
+Key guarantees:
 
-- `Cell::polygon` 为逆时针有序多边形；矩形边界墙数量记录在 `borderEdgeCount`，折叠的退化边数量记录在 `collapsedEdgeCount`。
-- `Cell::polygonEdgeIds` 与 `polygon` 一一对应：可连接边给出边 id，墙与折叠边为 `-1`；`Cell::isEnclosed()` 用它能精确判定格子是否围成。
-- `Cell::edgeIds` 只包含可连接边，且每条可连接边不短于 `minimumPlayableEdgeLength()`；每条 `Edge` 连接两个不同格子。
-- 任何格子的可连接边数不是 0 就是至少 2（整块棋盘只剩一条可连接边时除外），所以没有哪个格子能被第一步围合。可连接边数为 0 的死格开局即闭合、没有归属、`Cell::score` 为 0。是否为死格只由库回答（`Cell::dead()`），各界面不自己推断，只负责画成灰色、不显示分数。
-- `Board::totalScore()` 返回本局可争夺的总分（所有格子分数之和，死格为 0）；终局时双方得分之和等于它。各界面显示的"总分"都调用它。
-- `Game` 拒绝越界边、重复连接和游戏结束后的操作，失败操作不改变状态。
-- `Game::availableEdges()` 可直接用于提示或 AI。
-- 所有几何与规则代码不依赖 Win32 或任何窗口系统。
+- `Cell::polygon` is a counter-clockwise ordered polygon; the number of rectangle border walls is recorded in `borderEdgeCount`, and the number of collapsed degenerate edges in `collapsedEdgeCount`.
+- `Cell::polygonEdgeIds` corresponds one-to-one with `polygon`: playable edges give their edge id, walls and collapsed edges give `-1`; `Cell::isEnclosed()` uses it to decide exactly whether a cell is enclosed.
+- `Cell::edgeIds` contains only playable edges, and no playable edge is shorter than `minimumPlayableEdgeLength()`; every `Edge` joins two different cells.
+- Every cell has either 0 or at least 2 playable edges (except when the whole board has just one playable edge left), so no cell can be enclosed by the first move. A dead cell with 0 playable edges is closed from the start, has no owner and has a `Cell::score` of 0. Only the library answers whether a cell is dead (`Cell::dead()`); front ends do not infer it themselves, they just draw it gray without a score.
+- `Board::totalScore()` returns the total score up for grabs in this game (the sum of all cell scores, with dead cells at 0); at the end of the game the two players' scores add up to it. Every "total score" shown by a front end comes from it.
+- `Game` rejects out-of-range edges, already connected edges and moves after the game is over; a failed operation does not change the state.
+- `Game::availableEdges()` can be used directly for hints or an AI.
+- None of the geometry or rules code depends on Win32 or any windowing system.
 
-## 测试
+## Tests
 
 ```powershell
 ctest --test-dir build --output-on-failure
 ```
 
-测试完全无窗口，覆盖：
+The tests are entirely windowless and cover:
 
-- 泊松点是否在矩形内、最小间距、固定种子可复现；
-- 外心过滤与保留标记是否一致；
-- Voronoi 格子是否完整铺满矩形、边是否恰好被两个格子共享；
-- 边界墙标记、极端长宽比与不同半径下的裁剪；
-- 退化细边已被折叠、所有可连接边都足够长、且没有格子会因为看不见的边而无法计分；
-- 没有格子能被第一步围合：角上的单边格子，以及折叠带来的连锁，都已变成死格；极窄、极小的棋盘仍是可玩的游戏；
-- 格子闭合状态与"沿多边形逐边判定"的参考模型完全一致；
-- 每条边连接后计分、换手/额外回合、游戏终止和总分守恒；
-- `validateBoardOptions`：默认参数合法，越界/非法值被拒绝，被接受参数都能建出可用棋盘；
-- 非法操作不改变状态；
-- 单站点退化棋盘不会崩溃。
+- Poisson points lie inside the rectangle, respect the minimum spacing and are reproducible from a fixed seed;
+- circumcenter filtering agrees with the kept flags;
+- Voronoi cells tile the rectangle completely, and edges are shared by exactly two cells;
+- border wall marking, and clipping with extreme aspect ratios and different radii;
+- degenerate slivers have been collapsed, every playable edge is long enough, and no cell is unable to score because of an invisible edge;
+- no cell can be enclosed by the first move: single-edge corner cells, and the cascades caused by collapsing, have all become dead cells; extremely narrow and tiny boards are still playable games;
+- cell closure state matches a reference model that checks the polygon edge by edge;
+- scoring, turn changes / extra turns, game end and conservation of the total score after every edge;
+- `validateBoardOptions`: the default parameters are valid, out-of-range or illegal values are rejected, and every accepted parameter set builds a usable board;
+- illegal operations do not change the state;
+- a degenerate single-site board does not crash.
 
-## 修复记录：边角格子"围成却不得分"
+## Fix log: edge and corner cells that were enclosed but did not score
 
-**现象**：极少数位于边角、看起来已经完全围合的格子，把周围所有看得见的边都连上之后依然不开、不计分。
+**Symptom**: a very few cells along the border or in corners looked completely enclosed, yet still did not close or score after every visible edge around them had been connected.
 
-**根因**：不是"边落在矩形外无法选中"。排查方式是对每块棋盘做模拟：只连接长度 ≥ 1 屏幕像素的边，然后看还有哪些格子没闭合。结果每块棋盘都有 2～15 个格子残留，而且它们剩余的未连接边都是**长度不足一个像素的退化细边**。
+**Root cause**: it was not "an edge falling outside the rectangle where it cannot be selected". The investigation simulated every board: connect only edges at least 1 screen pixel long, then see which cells were still open. Every board had 2–15 cells left over, and all of their remaining unconnected edges were **degenerate slivers shorter than one pixel**.
 
-这类细边来自近共线的站点三连（泊松盘采样很常见，在矩形边界附近尤其多）：它们对应的两个 Voronoi 顶点几乎重合，边长为 0.01～1.7 个世界单位，画在屏幕上是 0 像素，点也点不中；但规则要求"所有可连接边都连上"，于是格子永远差这一条看不见的边。
+These slivers come from three nearly collinear sites (common with Poisson-disk sampling, especially near the rectangle's border): the two corresponding Voronoi vertices almost coincide, giving an edge 0.01–1.7 world units long, which is 0 pixels on screen and cannot be clicked. But the rules required "all playable edges to be connected", so the cell was forever missing that one invisible edge.
 
-**修复**（"折叠"= 当作墙，不是"默认被某个玩家连上"）：
+**Fix** ("collapsing" means treating it as a wall, not "connected by some player by default"):
 
-1. 构建棋盘时把短于 `minimumPlayableEdgeLength()`（= `minEdgeFraction · r`，默认 `0.12 · r` = 5.76 世界单位，约 3～4 屏幕像素）的边**折叠成墙**（`collapseDegenerateEdges`）。它们不再属于可连接边集合（不在 `Board::edges`、不在 `Cell::edgeIds`、不属于任何玩家），但仍然保留在格子轮廓里，并通过 `Board::collapsedSegments` 交给 UI，按"已连接边"的样式绘制。（阈值是库的选项 `BoardOptions::minEdgeFraction`（范围 0～1，越界由 `validateBoardOptions` 拒绝），所有平台共用同一份实现，只有传入的值不同：手指操作的界面点不中太短的边，需要比鼠标界面更大的值，例如 `0.35`。这一版曾保证每个格子至少保留一条可连接边；后来发现这会让角上的格子只差一步就能被先手拿走，见下一节，该保证已被取代。）
-2. 闭合判定改为**沿格子多边形逐边检查**（`Cell::polygonEdgeIds` + `Game::cellEnclosed`），与屏幕上看到的围合完全一致，不再依赖任何计数器。
-3. 游戏只在"所有可连接边都连上"时结束，此时每个格子必然已闭合、每份分数必然被领取一次。
-4. UI 侧对短于 10 px 的边额外画一个方形标记（SVG 与 Win32 同步），任何仍存在的短边都能看见、能点中。
+1. When building the board, edges shorter than `minimumPlayableEdgeLength()` (= `minEdgeFraction · r`, default `0.12 · r` = 5.76 world units, about 3–4 screen pixels) are **collapsed into walls** (`collapseDegenerateEdges`). They are no longer playable edges (not in `Board::edges`, not in `Cell::edgeIds`, owned by no player), but they stay in the cell outline and are passed to the UI through `Board::collapsedSegments`, drawn in the "connected edge" style. (The threshold is the library option `BoardOptions::minEdgeFraction` (range 0–1, out-of-range values are rejected by `validateBoardOptions`). All platforms share the same implementation and differ only in the value passed in: a finger-operated UI cannot hit very short edges and needs a larger value than a mouse UI, for example `0.35`. This version used to guarantee that every cell kept at least one playable edge; it later turned out that this let the first player take a corner cell in a single move (see the next section), and the guarantee has been superseded.)
+2. Closure is now decided by **checking the cell polygon edge by edge** (`Cell::polygonEdgeIds` + `Game::cellEnclosed`), which matches the enclosure seen on screen exactly and no longer relies on any counter.
+3. The game ends only when "all playable edges are connected", at which point every cell is necessarily closed and every score has been claimed exactly once.
+4. On the UI side, edges shorter than 10 px also get a square marker (in both SVG and Win32), so any remaining short edge can be seen and clicked.
 
-**回归测试**（`testSliverEdgesCannotBlockScoring`）：以"玩家只能连看得见的边"为模型，要求每块棋盘都不留未闭合格子；关掉修复后该测试立即失败（6/6 棋盘、57 条细边）。
+**Regression test** (`testSliverEdgesCannotBlockScoring`): modeling "a player can only connect visible edges", it requires that no board be left with an open cell; with the fix disabled the test fails immediately (6/6 boards, 57 slivers).
 
-## 修复记录：只差一条边的格子，先手一步成区
+## Fix log: cells one edge short, captured by the first move
 
-**现象**：有些角上的格子只要连一条边，就能和两条直角边围成区域，先手第一步就能拿分。
+**Symptom**: some corner cells needed only one edge to be connected to form a region with the two sides meeting at the corner, so the first player could score on the very first move.
 
-**根因**：角格有两条边本来就是墙。细边折叠成墙后，它可能只剩一条可连接边（上一节的"至少保留一条"保证正是把它留了下来）；少数情况下角上本来就只有一条平分线。默认阈值下，约 5% 的棋盘有这样的角格；出现时先手开局平均白拿约 5 分。阈值更大时（触屏界面会用 `0.35 · r`）约 21%，而且边上也会出现，只是极罕见。
+**Root cause**: two sides of a corner cell are already walls. After slivers are collapsed into walls it may be left with only one playable edge (the "keep at least one" guarantee of the previous section is exactly what preserved it); in a few cases the corner has only one bisector to begin with. At the default threshold about 5% of boards have such a corner cell, and when it occurs the first player gets about 5 points on average for free. With a larger threshold (touch UIs use `0.35 · r`) it is about 21%, and it also happens along the sides, though extremely rarely.
 
-**修复**：这条边和细边一样，开局即标记为已连接并折叠成墙，格子随之开局即围合，成为分数为 0 的死格。标记会让对面的格子少一条边，若对面也只剩一条，就继续标，直到不再有这样的格子（`collapseDegenerateEdges`）。普通棋盘上连锁几乎不会发生，极窄、极小的棋盘上整串格子会接连变成死格；整块棋盘只剩一条可连接边时保留它。"是否为死格"由库回答（`Cell::dead()`），Win32、SVG 导出和命令行都只据此把它画成灰色、不显示分数。
+**Fix**: like a sliver, this edge is marked as connected from the start and collapsed into a wall, so the cell is enclosed from the start and becomes a dead cell with score 0. Marking it takes an edge away from the cell on the other side; if that cell is left with only one, marking continues until there is no such cell (`collapseDegenerateEdges`). Cascades almost never happen on ordinary boards, while on extremely narrow or tiny boards whole chains of cells become dead one after another; when the whole board has just one playable edge left, it is kept. The library answers whether a cell is dead (`Cell::dead()`), and the Win32 UI, the SVG export and the command line rely only on that to draw it gray without a score.
 
-- 受影响的棋盘只是多了被标记的边：格子的形状、数量和其他格子的分数不变；没有这类格子的棋盘逐字节不变。
-- 死格的分数拿不到，所以一局的总分比以前略少；默认设置下平均每块棋盘约 0.05 个死格（阈值 `0.35` 时约 0.23 个）。
-- 受影响种子的旧存档会因指纹不符而不再恢复。
+- Affected boards only gain marked edges: cell shapes, cell count and the other cells' scores are unchanged; boards without such cells are byte-for-byte identical.
+- A dead cell's score cannot be claimed, so a game's total score is slightly lower than before; at default settings there are about 0.05 dead cells per board on average (about 0.23 with threshold `0.35`).
+- Old saves of affected seeds are no longer restored because their fingerprint does not match.
 
-**回归测试**：`testNoCellClosesOnTheFirstMove`（默认与 `0.35` 两种阈值、多种尺寸各 200 个种子，并逐条边验证第一步不会围合任何格子）、`testNarrowAndTinyBoards`（连锁与极端棋盘）；这些测试在旧代码上都会失败。另有 `testSingleEdgeCascadeAndSides`（阈值 `0.35` 下边上单边格子与连锁的固定种子）和 `testMinEdgeFraction`（阈值选项本身：默认值、越大折叠越多、保留下来的边都不短于阈值）。
+**Regression tests**: `testNoCellClosesOnTheFirstMove` (200 seeds for each of several sizes at both the default and `0.35` thresholds, verifying edge by edge that the first move encloses no cell) and `testNarrowAndTinyBoards` (cascades and extreme boards); both fail on the old code. There are also `testSingleEdgeCascadeAndSides` (fixed seeds with single-edge side cells and cascades at threshold `0.35`) and `testMinEdgeFraction` (the threshold option itself: default value, larger values collapse more, and no remaining edge is shorter than the threshold).
 
-## 第三方
+## Third party
 
-Delaunay 三角剖分使用 [artem-ogre/CDT](https://github.com/artem-ogre/CDT)，按上游 MPL-2.0 许可使用。其完整源码与许可证位于 `third_party/CDT`。
+The Delaunay triangulation uses [artem-ogre/CDT](https://github.com/artem-ogre/CDT) under its upstream MPL-2.0 license. The full source and license are in `third_party/CDT`.
